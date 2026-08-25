@@ -49,7 +49,7 @@
       <div v-if="product.category?.name" class="text-xs text-muted-foreground uppercase tracking-wider mb-1 md:mb-2 truncate">
         {{ t('products.categoryLabel') }} · {{ getLocalizedText(product.category.name) }}
       </div>
-      <h3 class="text-sm md:text-lg font-bold text-foreground mb-1 md:mb-2 transition-colors line-clamp-1">
+      <h3 class="mb-1 break-words text-sm font-bold leading-snug text-foreground transition-colors md:mb-2 md:text-lg">
         {{ getLocalizedText(product.title) }}
       </h3>
 

@@ -19,16 +19,16 @@
       <div class="hidden lg:flex items-center space-x-1 min-w-0 overflow-x-auto scrollbar-hide">
         <template v-for="item in menuItems" :key="item.key">
           <Button v-if="item.type === 'route'" as-child variant="ghost" size="sm"
-            class="gap-1.5 text-muted-foreground whitespace-nowrap shrink-0">
+            class="gap-2 shrink-0 whitespace-nowrap text-base font-bold text-foreground">
             <router-link :to="item.path" active-class="!text-primary !bg-primary/10">
-              <component :is="item.icon" class="w-4 h-4 shrink-0 opacity-70" />
+              <component :is="item.icon" class="h-5 w-5 shrink-0 opacity-80" />
               <span>{{ item.label }}</span>
             </router-link>
           </Button>
           <Button v-else as-child variant="ghost" size="sm"
-            class="gap-1.5 text-muted-foreground whitespace-nowrap shrink-0">
+            class="gap-2 shrink-0 whitespace-nowrap text-base font-bold text-foreground">
             <a :href="item.path" :target="item.target" rel="noopener noreferrer">
-              <component :is="item.icon" class="w-4 h-4 shrink-0 opacity-70" />
+              <component :is="item.icon" class="h-5 w-5 shrink-0 opacity-80" />
               <span>{{ item.label }}</span>
             </a>
           </Button>
@@ -150,14 +150,14 @@
           <!-- Navigation items not in bottom nav -->
           <template v-for="item in mobileDrawerItems" :key="item.key">
             <Button v-if="item.type === 'route'" as-child variant="ghost"
-              class="w-full justify-start gap-3 h-auto py-3 rounded-xl text-sm text-muted-foreground [&_svg]:size-5">
+              class="h-auto w-full justify-start gap-3 rounded-xl py-3 text-base font-bold text-foreground [&_svg]:size-5">
               <router-link :to="item.path" @click="showMobileMenu = false" active-class="!text-primary !bg-primary/10">
                 <component :is="item.icon" class="shrink-0 opacity-60" />
                 {{ item.label }}
               </router-link>
             </Button>
             <Button v-else as-child variant="ghost"
-              class="w-full justify-start gap-3 h-auto py-3 rounded-xl text-sm text-muted-foreground [&_svg]:size-5">
+              class="h-auto w-full justify-start gap-3 rounded-xl py-3 text-base font-bold text-foreground [&_svg]:size-5">
               <a :href="item.path" :target="item.target" rel="noopener noreferrer" @click="showMobileMenu = false">
                 <component :is="item.icon" class="shrink-0 opacity-60" />
                 {{ item.label }}

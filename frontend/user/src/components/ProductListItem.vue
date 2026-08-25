@@ -34,7 +34,7 @@
           {{ getLocalizedText(product.category.name) }}
         </span>
         <span v-if="product.category?.name" class="hidden sm:inline text-[11px] text-muted-foreground opacity-30 flex-shrink-0">·</span>
-        <h3 class="text-xs sm:text-sm font-semibold text-foreground truncate">
+        <h3 class="min-w-0 flex-1 break-words text-xs font-semibold leading-snug text-foreground sm:text-sm">
           {{ getLocalizedText(product.title) }}
         </h3>
         <span v-for="(tag, tagIndex) in (product.tags || []).slice(0, 1)" :key="tagIndex"
