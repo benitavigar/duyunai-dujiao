@@ -5,6 +5,7 @@ import { useTelegramMiniAppStore } from '../stores/telegramMiniApp'
 import { captureAffiliateFromRoute } from '../utils/affiliate'
 import { templateView } from '../templates/registry'
 import { GOOGLE_REDIRECT_FRONTEND_CALLBACK_PATH } from '../utils/googleRedirect'
+import { trackPageView } from '../utils/traffic'
 
 type RouteComponentLoader = () => Promise<unknown>
 
@@ -364,6 +365,7 @@ router.afterEach(() => {
     const appStore = useAppStore()
     const telegramMiniAppStore = useTelegramMiniAppStore()
     appStore.applySEO()
+    void trackPageView()
     telegramMiniAppStore.syncRouteBackButton(router.currentRoute.value.path, () => {
         if (window.history.length > 1) {
             router.back()

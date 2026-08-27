@@ -64,6 +64,10 @@ func (s *Service) GetOverview(ctx context.Context, input reportingdomain.Query) 
 	if err != nil {
 		return nil, err
 	}
+	trafficOverview, err := s.repo.GetTrafficOverview(window.StartAt, window.EndAt)
+	if err != nil {
+		return nil, err
+	}
 	profitOverview, err := s.repo.GetProfitOverview(window.StartAt, window.EndAt)
 	if err != nil {
 		return nil, err
@@ -106,6 +110,8 @@ func (s *Service) GetOverview(ctx context.Context, input reportingdomain.Query) 
 		Timezone: window.Timezone,
 		Currency: strings.ToUpper(strings.TrimSpace(overview.Currency)),
 		KPI: KPI{
+			PageViews:            trafficOverview.PageViews,
+			UniqueVisitors:       trafficOverview.UniqueVisitors,
 			OrdersTotal:          overview.OrdersTotal,
 			PaidOrders:           overview.PaidOrders,
 			CompletedOrders:      overview.CompletedOrders,
@@ -191,6 +197,10 @@ func (s *Service) GetTrends(ctx context.Context, input reportingdomain.Query) (*
 	if err != nil {
 		return nil, err
 	}
+	trafficRows, err := s.repo.GetTrafficTrends(window.StartAt, window.EndAt)
+	if err != nil {
+		return nil, err
+	}
 	paymentRows, err := s.repo.GetPaymentTrends(window.StartAt, window.EndAt)
 	if err != nil {
 		return nil, err
@@ -203,6 +213,10 @@ func (s *Service) GetTrends(ctx context.Context, input reportingdomain.Query) (*
 	orderMap := make(map[string]dashboardcontract.OrderTrendRow, len(orderRows))
 	for _, item := range orderRows {
 		orderMap[item.Day] = item
+	}
+	trafficMap := make(map[string]dashboardcontract.TrafficTrendRow, len(trafficRows))
+	for _, item := range trafficRows {
+		trafficMap[item.Day] = item
 	}
 	paymentMap := make(map[string]dashboardcontract.PaymentTrendRow, len(paymentRows))
 	for _, item := range paymentRows {
@@ -217,12 +231,15 @@ func (s *Service) GetTrends(ctx context.Context, input reportingdomain.Query) (*
 	for cursor := time.Date(window.StartAt.Year(), window.StartAt.Month(), window.StartAt.Day(), 0, 0, 0, 0, window.StartAt.Location()); cursor.Before(window.EndAt); cursor = cursor.AddDate(0, 0, 1) {
 		day := cursor.Format("2006-01-02")
 		orderItem := orderMap[day]
+		trafficItem := trafficMap[day]
 		paymentItem := paymentMap[day]
 		profitItem := profitMap[day]
 		dayCost := effectiveDashboardCost(profitItem.Cost, profitItem.RefundedCost, setting.Accounting.RefundReversesCost)
 		dayProfit := profitItem.Revenue - dayCost
 		points = append(points, TrendPoint{
 			Date:            day,
+			PageViews:       trafficItem.PageViews,
+			UniqueVisitors:  trafficItem.UniqueVisitors,
 			OrdersTotal:     orderItem.OrdersTotal,
 			OrdersPaid:      orderItem.OrdersPaid,
 			PaymentsSuccess: paymentItem.PaymentsSuccess,

@@ -34,6 +34,8 @@ interface DashboardOverview {
   timezone: string
   currency?: string
   kpi: {
+    page_views: number
+    unique_visitors: number
     orders_total: number
     paid_orders: number
     completed_orders: number
@@ -63,6 +65,8 @@ interface DashboardOverview {
 
 interface DashboardTrendPoint {
   date: string
+  page_views: number
+  unique_visitors: number
   orders_total: number
   orders_paid: number
   payments_success: number
@@ -135,6 +139,7 @@ const filters = reactive({
 
 const rangeOptions = computed(() => [
   { value: 'today', label: t('admin.dashboard.range.today') },
+  { value: 'yesterday', label: t('admin.dashboard.range.yesterday') },
   { value: '7d', label: t('admin.dashboard.range.last7Days') },
   { value: '30d', label: t('admin.dashboard.range.last30Days') },
   { value: 'custom', label: t('admin.dashboard.range.custom') },
@@ -148,6 +153,14 @@ const maxOrderTrend = computed(() => {
   let maxValue = 1
   trendPoints.value.forEach((point) => {
     maxValue = Math.max(maxValue, point.orders_total, point.orders_paid)
+  })
+  return maxValue
+})
+
+const maxTrafficTrend = computed(() => {
+  let maxValue = 1
+  trendPoints.value.forEach((point) => {
+    maxValue = Math.max(maxValue, point.page_views, point.unique_visitors)
   })
   return maxValue
 })
@@ -184,6 +197,8 @@ const orderTotalHeight = (value: number) => `${Math.max(4, Math.round((value / m
 const orderPaidHeight = (value: number) => `${Math.max(4, Math.round((value / maxOrderTrend.value) * 100))}%`
 const paymentSuccessHeight = (value: number) => `${Math.max(4, Math.round((value / maxPaymentTrend.value) * 100))}%`
 const paymentFailedHeight = (value: number) => `${Math.max(4, Math.round((value / maxPaymentTrend.value) * 100))}%`
+const pageViewHeight = (value: number) => `${Math.max(4, Math.round((value / maxTrafficTrend.value) * 100))}%`
+const uniqueVisitorHeight = (value: number) => `${Math.max(4, Math.round((value / maxTrafficTrend.value) * 100))}%`
 const funnelWidth = (value: number) => `${Math.max(4, Math.round((value / maxFunnelValue.value) * 100))}%`
 
 const shortDate = (value?: string) => {
@@ -418,6 +433,16 @@ onMounted(() => {
     <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0">
       <Card class="min-w-0">
         <CardHeader class="pb-2">
+          <CardTitle class="text-xs font-medium text-muted-foreground">{{ t('admin.dashboard.kpi.uniqueVisitors') }}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div class="text-2xl font-semibold">{{ overview?.kpi.unique_visitors ?? 0 }}</div>
+          <div class="mt-1 text-xs text-muted-foreground">{{ t('admin.dashboard.kpi.pageViews') }}: {{ overview?.kpi.page_views ?? 0 }}</div>
+        </CardContent>
+      </Card>
+
+      <Card class="min-w-0">
+        <CardHeader class="pb-2">
           <CardTitle class="text-xs font-medium text-muted-foreground">{{ t('admin.dashboard.kpi.ordersTotal') }}</CardTitle>
         </CardHeader>
         <CardContent>
@@ -539,6 +564,33 @@ onMounted(() => {
     </div>
 
     <div class="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
+      <Card class="min-w-0">
+        <CardHeader class="pb-2">
+          <CardTitle class="text-sm">{{ t('admin.dashboard.trends.trafficTitle') }}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div v-if="loadingTrends" class="text-sm text-muted-foreground">{{ t('admin.common.loading') }}</div>
+          <div v-else-if="trendPoints.length === 0" class="text-sm text-muted-foreground">{{ t('admin.dashboard.emptyTrend') }}</div>
+          <div v-else class="space-y-3">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+              <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-violet-500"></span>{{ t('admin.dashboard.trends.pageViews') }}</span>
+              <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-amber-500"></span>{{ t('admin.dashboard.trends.uniqueVisitors') }}</span>
+            </div>
+            <div class="overflow-x-auto">
+              <div class="inline-flex items-end gap-2 rounded-lg bg-muted/20 px-2 py-3">
+                <div v-for="point in trendPoints" :key="`${point.date}-traffic`" class="flex shrink-0 flex-col items-center gap-1">
+                  <div class="flex h-32 items-end gap-0.5">
+                    <div class="w-2 rounded-t bg-violet-500/80" :style="{ height: pageViewHeight(point.page_views) }" :title="`${t('admin.dashboard.trends.pageViews')}: ${point.page_views}`"></div>
+                    <div class="w-2 rounded-t bg-amber-500/80" :style="{ height: uniqueVisitorHeight(point.unique_visitors) }" :title="`${t('admin.dashboard.trends.uniqueVisitors')}: ${point.unique_visitors}`"></div>
+                  </div>
+                  <div class="whitespace-nowrap text-[10px] text-muted-foreground">{{ shortDate(point.date) }}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
       <Card class="min-w-0">
         <CardHeader class="pb-2">
           <CardTitle class="text-sm">{{ t('admin.dashboard.trends.orderTitle') }}</CardTitle>

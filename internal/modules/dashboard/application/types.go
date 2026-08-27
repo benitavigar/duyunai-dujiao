@@ -14,6 +14,8 @@ type OverviewResponse struct {
 }
 
 type KPI struct {
+	PageViews            int64  `json:"page_views"`
+	UniqueVisitors       int64  `json:"unique_visitors"`
 	OrdersTotal          int64  `json:"orders_total"`
 	PaidOrders           int64  `json:"paid_orders"`
 	CompletedOrders      int64  `json:"completed_orders"`
@@ -64,6 +66,8 @@ type TrendResponse struct {
 
 type TrendPoint struct {
 	Date            string `json:"date"`
+	PageViews       int64  `json:"page_views"`
+	UniqueVisitors  int64  `json:"unique_visitors"`
 	OrdersTotal     int64  `json:"orders_total"`
 	OrdersPaid      int64  `json:"orders_paid"`
 	PaymentsSuccess int64  `json:"payments_success"`

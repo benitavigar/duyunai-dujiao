@@ -11,14 +11,20 @@ import (
 )
 
 type dashboardServiceRepoStub struct {
-	overview       dashboardcontract.OverviewRow
-	profitOverview dashboardcontract.ProfitOverviewRow
-	profitTrends   []dashboardcontract.ProfitTrendRow
-	stock          dashboardcontract.StockStatsRow
+	overview        dashboardcontract.OverviewRow
+	trafficOverview dashboardcontract.TrafficOverviewRow
+	trafficTrends   []dashboardcontract.TrafficTrendRow
+	profitOverview  dashboardcontract.ProfitOverviewRow
+	profitTrends    []dashboardcontract.ProfitTrendRow
+	stock           dashboardcontract.StockStatsRow
 }
 
 func (s dashboardServiceRepoStub) GetOverview(startAt, endAt time.Time) (dashboardcontract.OverviewRow, error) {
 	return s.overview, nil
+}
+
+func (s dashboardServiceRepoStub) GetTrafficOverview(startAt, endAt time.Time) (dashboardcontract.TrafficOverviewRow, error) {
+	return s.trafficOverview, nil
 }
 
 func (s dashboardServiceRepoStub) GetPaymentOrderAlertCounts(startAt, endAt time.Time) (dashboardcontract.PaymentOrderAlertCountsRow, error) {
@@ -27,6 +33,10 @@ func (s dashboardServiceRepoStub) GetPaymentOrderAlertCounts(startAt, endAt time
 
 func (s dashboardServiceRepoStub) GetOrderTrends(startAt, endAt time.Time) ([]dashboardcontract.OrderTrendRow, error) {
 	return []dashboardcontract.OrderTrendRow{}, nil
+}
+
+func (s dashboardServiceRepoStub) GetTrafficTrends(startAt, endAt time.Time) ([]dashboardcontract.TrafficTrendRow, error) {
+	return s.trafficTrends, nil
 }
 
 func (s dashboardServiceRepoStub) GetPaymentTrends(startAt, endAt time.Time) ([]dashboardcontract.PaymentTrendRow, error) {
@@ -71,6 +81,7 @@ func (s dashboardSettingReaderStub) GetDashboardSetting() (settingsstorefront.Da
 
 func TestDashboardOverviewUsesPaidOrdersForPaymentConversionRate(t *testing.T) {
 	service := NewService(dashboardServiceRepoStub{
+		trafficOverview: dashboardcontract.TrafficOverviewRow{PageViews: 12, UniqueVisitors: 5},
 		overview: dashboardcontract.OverviewRow{
 			OrdersTotal:     10,
 			PaidOrders:      6,
@@ -98,6 +109,9 @@ func TestDashboardOverviewUsesPaidOrdersForPaymentConversionRate(t *testing.T) {
 	}
 	if response.KPI.PaymentSuccessRate != "80.00" {
 		t.Fatalf("payment success rate want 80.00 got %s", response.KPI.PaymentSuccessRate)
+	}
+	if response.KPI.PageViews != 12 || response.KPI.UniqueVisitors != 5 {
+		t.Fatalf("unexpected traffic metrics: %+v", response.KPI)
 	}
 }
 

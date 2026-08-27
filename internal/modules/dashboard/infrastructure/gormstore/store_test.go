@@ -15,6 +15,7 @@ import (
 	categorydomain "github.com/dujiao-next/internal/modules/catalog/category/domain"
 
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
+	trafficdomain "github.com/dujiao-next/internal/modules/traffic/domain"
 
 	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/shared/jsonmap"
@@ -40,6 +41,9 @@ func setupDashboardRepositoryTest(t *testing.T) (*Store, *gorm.DB) {
 	}
 	if err := db.AutoMigrate(&paymentdomain.PaymentChannel{}, &paymentdomain.Payment{}, &orderdomain.OrderRefundRecord{}); err != nil {
 		t.Fatalf("migrate dashboard models failed: %v", err)
+	}
+	if err := db.AutoMigrate(&trafficdomain.PageView{}); err != nil {
+		t.Fatalf("migrate traffic models failed: %v", err)
 	}
 	return New(db), db
 }

@@ -75,6 +75,8 @@ import (
 	sitemapapp "github.com/dujiao-next/internal/modules/sitemap/application"
 	broadcastapp "github.com/dujiao-next/internal/modules/telegram/broadcast/application"
 	broadcastcontract "github.com/dujiao-next/internal/modules/telegram/broadcast/contract"
+	trafficapp "github.com/dujiao-next/internal/modules/traffic/application"
+	trafficcontract "github.com/dujiao-next/internal/modules/traffic/contract"
 	uploadapp "github.com/dujiao-next/internal/modules/upload/application"
 	walletapp "github.com/dujiao-next/internal/modules/wallet/application"
 	walletgormstore "github.com/dujiao-next/internal/modules/wallet/infrastructure/gormstore"
@@ -128,6 +130,7 @@ type Container struct {
 	MemberLevelRepo        memberlevelcontract.LevelRepository
 	MemberLevelPriceRepo   *memberlevelgormstore.PriceStore
 	MemberLevelUserRepo    memberlevelcontract.UserRepository
+	TrafficRepo            trafficcontract.Store
 
 	// Services
 	AuthzService                  *authz.Service
@@ -190,6 +193,7 @@ type Container struct {
 	AdProxyService                *adproxyapp.Service
 	OrderRiskControlService       *orderriskapp.Service
 	ComplianceService             *complianceapp.Service
+	TrafficService                *trafficapp.Service
 
 	PaymentProviderRegistry *paymentprovider.Registry
 }

@@ -49,6 +49,7 @@ import (
 	sitemapbrand "github.com/dujiao-next/internal/modules/sitemap/infrastructure/settingsbrand"
 	sitemaptransport "github.com/dujiao-next/internal/modules/sitemap/transport/http"
 	telegramchanneltransport "github.com/dujiao-next/internal/modules/telegram/channelbot/transport/http"
+	traffictransport "github.com/dujiao-next/internal/modules/traffic/transport/http"
 	"github.com/dujiao-next/internal/web"
 
 	"github.com/gin-gonic/gin"
@@ -115,6 +116,7 @@ func SetupRouter(cfg *config.Config, c *container.Container) *gin.Engine {
 		c.ContentMediaService,
 	)
 	adminDashboardHandler := dashboardtransport.NewAdminHandler(c.DashboardService)
+	publicTrafficHandler := traffictransport.NewHandler(c.TrafficService)
 	adminMemberLevelHandler := memberleveltransport.NewAdminHandler(c.MemberLevelService)
 	publicMemberLevelHandler := memberleveltransport.NewPublicHandler(c.MemberLevelService)
 	userAuthHandlers := userauthwiring.New(c)
@@ -212,6 +214,13 @@ func SetupRouter(cfg *config.Config, c *container.Container) *gin.Engine {
 		BlockSeconds:  30,
 		MessageKey:    "error.rate_limited",
 	}
+	trafficRule := middleware.RateLimitRule{
+		Prefix:        fmt.Sprintf("%s:rate:traffic", redisPrefix),
+		WindowSeconds: 60,
+		MaxRequests:   120,
+		BlockSeconds:  60,
+		MessageKey:    "error.rate_limited",
+	}
 
 	// middleware.RequestIDMiddleware 必须前置于 middleware.RecoveryMiddleware：panic 日志与响应都依赖 request_id。
 	r.Use(middleware.RequestIDMiddleware())
@@ -227,6 +236,9 @@ func SetupRouter(cfg *config.Config, c *container.Container) *gin.Engine {
 	sitemaptransport.RegisterRoutes(r, sitemaptransport.NewHandler(c.SitemapService, sitemapbrand.New(c.SettingService)))
 
 	apiV1 := r.Group("/api/v1")
+	trafficPublic := apiV1.Group("")
+	trafficPublic.Use(middleware.RateLimitMiddleware(redisClient, trafficRule, middleware.KeyByIP))
+	traffictransport.RegisterPublicRoutes(trafficPublic, publicTrafficHandler)
 	registerStorefrontRoutes(apiV1, cfg, c, publicContentHandler, publicCatalogHandler, publicCategoryHandler, userResellerHandler, userResellerProductSettingHandler, userResellerFinanceHandler, userResellerOrderHandler, userApiCredentialHandler, userAuditLogHandler, userGiftCardHandler, publicMemberLevelHandler, userProfileHandler, userEmailHandler, userPasswordHandler, userVerifyHandler, userTelegramOIDCHandler, userTelegramHandler, userGoogleHandler, userLoginHandler, user2FAHandler, publicConfigHandler, userCartHandler, userOrderHandler, guestOrderHandler, orderPreviewHandler, orderCreateHandler, paymentLatestHandler, paymentWriteHandler, userWalletHandler, redisClient, loginRule, guestReadRule, guestWriteRule)
 	registerUpstreamRoutes(apiV1, c, upstreamHandler, redisClient, upstreamAPIRule)
 	registerChannelRoutes(apiV1, c, channelHandler, channelMemberLevelHandler, channelGiftCardHandler, channelAffiliateHandler, channelTelegramBotHandler, channelWalletHandler)

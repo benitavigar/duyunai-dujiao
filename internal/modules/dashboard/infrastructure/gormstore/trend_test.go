@@ -8,6 +8,7 @@ import (
 	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
 
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
+	trafficdomain "github.com/dujiao-next/internal/modules/traffic/domain"
 
 	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/shared/money"
@@ -107,5 +108,44 @@ func TestTrendQueriesBucketByRequestedTimezone(t *testing.T) {
 	}
 	if paymentRows[1].Day != "2026-03-02" || paymentRows[1].PaymentsSuccess != 0 || paymentRows[1].PaymentsFailed != 1 || paymentRows[1].GMVPaid != 0 {
 		t.Fatalf("unexpected second payment trend row: %+v", paymentRows[1])
+	}
+}
+
+func TestTrafficOverviewAndTrendsCountPVAndUV(t *testing.T) {
+	store, db := setupDashboardRepositoryTest(t)
+	location := time.FixedZone("CST", 8*60*60)
+	dayOne := time.Date(2026, 8, 26, 10, 0, 0, 0, location)
+	dayTwo := dayOne.AddDate(0, 0, 1)
+	pageViews := []trafficdomain.PageView{
+		{VisitorHash: "visitor-a", SiteHost: "www.example.com", CreatedAt: dayOne},
+		{VisitorHash: "visitor-a", SiteHost: "www.example.com", CreatedAt: dayOne.Add(time.Hour)},
+		{VisitorHash: "visitor-b", SiteHost: "www.example.com", CreatedAt: dayTwo},
+	}
+	if err := db.Create(&pageViews).Error; err != nil {
+		t.Fatalf("create page views failed: %v", err)
+	}
+
+	startAt := time.Date(2026, 8, 26, 0, 0, 0, 0, location)
+	endAt := startAt.AddDate(0, 0, 2)
+	overview, err := store.GetTrafficOverview(startAt, endAt)
+	if err != nil {
+		t.Fatalf("get traffic overview failed: %v", err)
+	}
+	if overview.PageViews != 3 || overview.UniqueVisitors != 2 {
+		t.Fatalf("unexpected traffic overview: %+v", overview)
+	}
+
+	trends, err := store.GetTrafficTrends(startAt, endAt)
+	if err != nil {
+		t.Fatalf("get traffic trends failed: %v", err)
+	}
+	if len(trends) != 2 {
+		t.Fatalf("trend days want 2 got %d: %+v", len(trends), trends)
+	}
+	if trends[0].PageViews != 2 || trends[0].UniqueVisitors != 1 {
+		t.Fatalf("unexpected first trend point: %+v", trends[0])
+	}
+	if trends[1].PageViews != 1 || trends[1].UniqueVisitors != 1 {
+		t.Fatalf("unexpected second trend point: %+v", trends[1])
 	}
 }

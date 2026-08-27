@@ -37,6 +37,7 @@ import (
 	broadcastapp "github.com/dujiao-next/internal/modules/telegram/broadcast/application"
 	notifyapp "github.com/dujiao-next/internal/modules/telegram/notify/application"
 	notifybotapi "github.com/dujiao-next/internal/modules/telegram/notify/infrastructure/botapi"
+	trafficapp "github.com/dujiao-next/internal/modules/traffic/application"
 	"github.com/dujiao-next/internal/platform/database/gormdb"
 )
 
@@ -47,6 +48,7 @@ func (c *Container) initIntegrationServices() {
 	c.AdminLoginLogService = auditlogapp.NewAdminLoginService(c.AdminLoginLogRepo)
 	c.NotificationLogService = notificationapp.NewLogService(c.NotificationLogRepo)
 	c.DashboardService = dashboardapp.NewService(c.DashboardRepo, c.SettingService)
+	c.TrafficService = trafficapp.NewService(c.TrafficRepo, c.Config.App.SecretKey)
 	telegramNotifyService := notifyapp.NewService(c.SettingService, c.Config.TelegramAuth, notifybotapi.New())
 	c.NotificationService = notificationapp.NewService(
 		c.SettingService,

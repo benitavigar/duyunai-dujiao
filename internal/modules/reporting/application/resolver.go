@@ -37,6 +37,9 @@ func Resolve(input reportingdomain.Query, now time.Time) (reportingdomain.Window
 	case "today":
 		window.StartAt = todayStart
 		window.EndAt = todayStart.AddDate(0, 0, 1)
+	case "yesterday":
+		window.StartAt = todayStart.AddDate(0, 0, -1)
+		window.EndAt = todayStart
 	case "7d":
 		window.StartAt = todayStart.AddDate(0, 0, -6)
 		window.EndAt = todayStart.AddDate(0, 0, 1)

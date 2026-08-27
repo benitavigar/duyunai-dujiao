@@ -30,3 +30,17 @@ func TestResolveRejectsOversizedCustomRange(t *testing.T) {
 		t.Fatalf("want ErrRangeInvalid, got %v", err)
 	}
 }
+
+func TestResolveYesterdayInRequestedTimezone(t *testing.T) {
+	now := time.Date(2026, 7, 20, 18, 0, 0, 0, time.UTC)
+	window, err := Resolve(reportingdomain.Query{Range: "yesterday", Timezone: "Asia/Shanghai"}, now)
+	if err != nil {
+		t.Fatalf("resolve yesterday: %v", err)
+	}
+	if got := window.StartAt.Format(time.RFC3339); got != "2026-07-20T00:00:00+08:00" {
+		t.Fatalf("unexpected yesterday start: %s", got)
+	}
+	if got := window.EndAt.Format(time.RFC3339); got != "2026-07-21T00:00:00+08:00" {
+		t.Fatalf("unexpected yesterday end: %s", got)
+	}
+}

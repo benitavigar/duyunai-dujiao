@@ -5,10 +5,37 @@ import (
 	"time"
 
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
+	trafficdomain "github.com/dujiao-next/internal/modules/traffic/domain"
 
 	"github.com/dujiao-next/internal/constants"
 	dashboard "github.com/dujiao-next/internal/modules/dashboard/contract"
 )
+
+func (r *Store) GetTrafficOverview(startAt, endAt time.Time) (dashboard.TrafficOverviewRow, error) {
+	var row dashboard.TrafficOverviewRow
+	err := r.db.Model(&trafficdomain.PageView{}).
+		Select("COUNT(*) AS page_views, COUNT(DISTINCT visitor_hash) AS unique_visitors").
+		Where("created_at >= ? AND created_at < ?", startAt, endAt).
+		Scan(&row).Error
+	return row, err
+}
+
+func (r *Store) GetTrafficTrends(startAt, endAt time.Time) ([]dashboard.TrafficTrendRow, error) {
+	dayExpr := dateGroupExpr(r.db, "created_at", startAt.Location(), startAt)
+	rows := make([]dashboard.TrafficTrendRow, 0)
+	selectSQL := fmt.Sprintf(`
+		%s AS day,
+		COUNT(*) AS page_views,
+		COUNT(DISTINCT visitor_hash) AS unique_visitors
+	`, dayExpr)
+	err := r.db.Model(&trafficdomain.PageView{}).
+		Select(selectSQL).
+		Where("created_at >= ? AND created_at < ?", startAt, endAt).
+		Group(dayExpr).
+		Order("day ASC").
+		Scan(&rows).Error
+	return rows, err
+}
 
 // GetOrderTrends 获取订单趋势
 func (r *Store) GetOrderTrends(startAt, endAt time.Time) ([]dashboard.OrderTrendRow, error) {

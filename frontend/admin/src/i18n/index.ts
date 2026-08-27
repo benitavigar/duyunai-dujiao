@@ -728,7 +728,7 @@ const messages = {
       },
       dashboard: {
         title: '运营仪表盘',
-        subtitle: '聚合订单、支付、库存与用户核心指标',
+        subtitle: '聚合流量、订单、支付、库存与用户核心指标',
         period: '统计周期',
         filters: {
           range: '时间范围',
@@ -737,6 +737,7 @@ const messages = {
         },
         range: {
           today: '今天',
+          yesterday: '昨天',
           last7Days: '最近7天',
           last30Days: '最近30天',
           custom: '自定义',
@@ -745,6 +746,8 @@ const messages = {
           refreshNow: '强制刷新',
         },
         kpi: {
+          uniqueVisitors: '独立访客（UV）',
+          pageViews: '浏览量（PV）',
           ordersTotal: '订单总数',
           paidOrders: '已支付订单',
           gmvPaid: '支付金额',
@@ -767,6 +770,9 @@ const messages = {
           profitMargin: '利润率',
         },
         trends: {
+          trafficTitle: '访问趋势',
+          uniqueVisitors: '独立访客（UV）',
+          pageViews: '浏览量（PV）',
           orderTitle: '订单趋势',
           paymentTitle: '支付趋势',
           ordersTotal: '订单总数',
@@ -5135,7 +5141,7 @@ const messages = {
       },
       dashboard: {
         title: '營運儀表板',
-        subtitle: '聚合訂單、支付、庫存與用戶核心指標',
+        subtitle: '聚合流量、訂單、支付、庫存與用戶核心指標',
         period: '統計週期',
         filters: {
           range: '時間範圍',
@@ -5144,6 +5150,7 @@ const messages = {
         },
         range: {
           today: '今天',
+          yesterday: '昨天',
           last7Days: '最近7天',
           last30Days: '最近30天',
           custom: '自定義',
@@ -5152,6 +5159,8 @@ const messages = {
           refreshNow: '強制刷新',
         },
         kpi: {
+          uniqueVisitors: '獨立訪客（UV）',
+          pageViews: '瀏覽量（PV）',
           ordersTotal: '訂單總數',
           paidOrders: '已支付訂單',
           gmvPaid: '支付金額',
@@ -5174,6 +5183,9 @@ const messages = {
           profitMargin: '利潤率',
         },
         trends: {
+          trafficTitle: '訪問趨勢',
+          uniqueVisitors: '獨立訪客（UV）',
+          pageViews: '瀏覽量（PV）',
           orderTitle: '訂單趨勢',
           paymentTitle: '支付趨勢',
           ordersTotal: '訂單總數',
@@ -9542,7 +9554,7 @@ const messages = {
       },
       dashboard: {
         title: 'Operations Dashboard',
-        subtitle: 'Key metrics across orders, payments, stock, and users',
+        subtitle: 'Key metrics across traffic, orders, payments, stock, and users',
         period: 'Period',
         filters: {
           range: 'Time Range',
@@ -9551,6 +9563,7 @@ const messages = {
         },
         range: {
           today: 'Today',
+          yesterday: 'Yesterday',
           last7Days: 'Last 7 Days',
           last30Days: 'Last 30 Days',
           custom: 'Custom',
@@ -9559,6 +9572,8 @@ const messages = {
           refreshNow: 'Force Refresh',
         },
         kpi: {
+          uniqueVisitors: 'Unique Visitors (UV)',
+          pageViews: 'Page Views (PV)',
           ordersTotal: 'Total Orders',
           paidOrders: 'Paid Orders',
           gmvPaid: 'Paid GMV',
@@ -9581,6 +9596,9 @@ const messages = {
           profitMargin: 'Profit Margin',
         },
         trends: {
+          trafficTitle: 'Traffic Trend',
+          uniqueVisitors: 'Unique Visitors (UV)',
+          pageViews: 'Page Views (PV)',
           orderTitle: 'Order Trend',
           paymentTitle: 'Payment Trend',
           ordersTotal: 'Total Orders',

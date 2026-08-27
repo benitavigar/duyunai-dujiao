@@ -10,8 +10,10 @@ import (
 // Repository is the persistence port consumed by the dashboard use cases.
 type Repository interface {
 	GetOverview(startAt, endAt time.Time) (OverviewRow, error)
+	GetTrafficOverview(startAt, endAt time.Time) (TrafficOverviewRow, error)
 	GetPaymentOrderAlertCounts(startAt, endAt time.Time) (PaymentOrderAlertCountsRow, error)
 	GetOrderTrends(startAt, endAt time.Time) ([]OrderTrendRow, error)
+	GetTrafficTrends(startAt, endAt time.Time) ([]TrafficTrendRow, error)
 	GetPaymentTrends(startAt, endAt time.Time) ([]PaymentTrendRow, error)
 	GetProfitOverview(startAt, endAt time.Time) (ProfitOverviewRow, error)
 	GetProfitTrends(startAt, endAt time.Time) ([]ProfitTrendRow, error)
@@ -20,6 +22,11 @@ type Repository interface {
 	GetTopProducts(startAt, endAt time.Time, limit int) ([]ProductRankingRow, error)
 	GetTopChannels(startAt, endAt time.Time, limit int) ([]ChannelRankingRow, error)
 	GetTotalUserBalance() (float64, error)
+}
+
+type TrafficOverviewRow struct {
+	PageViews      int64
+	UniqueVisitors int64
 }
 
 // SettingReader keeps the dashboard core independent from settings persistence.
@@ -51,6 +58,12 @@ type OrderTrendRow struct {
 	Day         string
 	OrdersTotal int64
 	OrdersPaid  int64
+}
+
+type TrafficTrendRow struct {
+	Day            string
+	PageViews      int64
+	UniqueVisitors int64
 }
 
 type PaymentTrendRow struct {
