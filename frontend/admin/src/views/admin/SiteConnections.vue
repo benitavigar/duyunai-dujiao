@@ -401,6 +401,7 @@ onMounted(() => {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="dujiao-next">dujiao-next</SelectItem>
+                  <SelectItem value="hongyunai-unified">hongyunai-unified</SelectItem>
                 </SelectContent>
               </Select>
             </div>

@@ -253,15 +253,25 @@ func (s *Service) handleSubmitFailure(procOrder *procurementdomain.Order, connec
 // isRetryableErrorCode 判断上游错误码是否可重试
 func isRetryableErrorCode(code string) bool {
 	nonRetryable := map[string]bool{
-		"insufficient_balance": true,
-		"payment_failed":       true,
-		"product_unavailable":  true,
-		"sku_unavailable":      true,
-		"invalid_request":      true,
-		"unauthorized":         true,
-		"forbidden":            true,
-		"duplicate_order":      true,
-		"product_out_of_stock": true,
+		"insufficient_balance":    true,
+		"payment_failed":          true,
+		"product_unavailable":     true,
+		"sku_unavailable":         true,
+		"invalid_request":         true,
+		"unauthorized":            true,
+		"forbidden":               true,
+		"duplicate_order":         true,
+		"product_out_of_stock":    true,
+		"param_required":          true,
+		"param_invalid":           true,
+		"signature_invalid":       true,
+		"timestamp_expired":       true,
+		"ip_not_allowed":          true,
+		"permission_denied":       true,
+		"order_not_found":         true,
+		"idempotency_conflict":    true,
+		"voucher_invalid":         true,
+		"account_precheck_failed": true,
 	}
 	return !nonRetryable[strings.ToLower(strings.TrimSpace(code))]
 }
