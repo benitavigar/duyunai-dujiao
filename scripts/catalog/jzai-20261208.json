@@ -80,7 +80,7 @@
       "source_id": 40,
       "category_id": 9,
       "title": {
-        "zh-CN": "ChatGPT Plus 美国 Google Play 充值（基础版）",
+        "zh-CN": "【官方充值】ChatGPT PLUS- 美区-谷歌渠道(无质保）",
         "zh-TW": "ChatGPT Plus 美國 Google Play 儲值（基本版）",
         "en-US": "ChatGPT Plus via US Google Play (basic)"
       },
@@ -102,9 +102,9 @@
       "source_id": 35,
       "category_id": 9,
       "title": {
-        "zh-CN": "ChatGPT Plus 美国 Google Play 充值（服务版）",
-        "zh-TW": "ChatGPT Plus 美國 Google Play 儲值（服務版）",
-        "en-US": "ChatGPT Plus via US Google Play (service edition)"
+        "zh-CN": "【官方充值】ChatGPT PLUS- 美区-谷歌渠道(质保订阅）",
+        "zh-TW": "【官方儲值】ChatGPT PLUS- 美區-Google頻道(保固訂閱）",
+        "en-US": "[Official Recharge] ChatGPT PLUS-US Area-Google Channel (Warranty Subscription)"
       },
       "price": "103.00",
       "skus": [
@@ -124,9 +124,9 @@
       "source_id": 37,
       "category_id": 6,
       "title": {
-        "zh-CN": "ChatGPT Plus 菲律宾银行卡充值（优惠资格限定）",
-        "zh-TW": "ChatGPT Plus 菲律賓銀行卡儲值（限優惠資格）",
-        "en-US": "ChatGPT Plus card top-up in the Philippines (offer eligibility required)"
+        "zh-CN": "【官方充值】ChatGPT PLUS- 菲区-卡充渠道-限优惠账号（质保订阅）",
+        "zh-TW": "【官方儲值】ChatGPT PLUS- 菲區-卡充通路-限優惠帳號（保固訂閱）",
+        "en-US": "[Official Recharge] ChatGPT PLUS- Philippine Region-Card Recharge Channel-Limited to Discount Accounts (Warranty Subscription)"
       },
       "price": "60.00",
       "skus": [
@@ -146,9 +146,9 @@
       "source_id": 18,
       "category_id": 6,
       "title": {
-        "zh-CN": "ChatGPT Plus 银行卡充值",
-        "zh-TW": "ChatGPT Plus 銀行卡儲值",
-        "en-US": "ChatGPT Plus card top-up"
+        "zh-CN": "【官方充值】ChatGPT PLUS-卡充渠道-（质保订阅）",
+        "zh-TW": "【官方儲值】ChatGPT PLUS-卡儲頻道-（保固訂閱）",
+        "en-US": "[Official Recharge] ChatGPT PLUS-Card Recharge Channel-(Warranty Subscription)"
       },
       "price": "107.00",
       "skus": [
@@ -208,9 +208,9 @@
       "source_id": 1,
       "category_id": 1,
       "title": {
-        "zh-CN": "ChatGPT Plus iOS 充值",
-        "zh-TW": "ChatGPT Plus iOS 儲值",
-        "en-US": "ChatGPT Plus for iOS"
+        "zh-CN": "【官方充值】ChatGPT PLUS- 全区-iOS渠道-（质保订阅）",
+        "zh-TW": "【官方儲值】ChatGPT PLUS- 全區-iOS頻道-（保固訂閱）",
+        "en-US": "[Official Recharge] ChatGPT PLUS - All Regions - iOS Channel - (Warranty Subscription)"
       },
       "price": "120.00",
       "skus": [
@@ -230,9 +230,9 @@
       "source_id": 17,
       "category_id": 6,
       "title": {
-        "zh-CN": "ChatGPT Go 银行卡充值",
-        "zh-TW": "ChatGPT Go 銀行卡儲值",
-        "en-US": "ChatGPT Go card top-up"
+        "zh-CN": "【官方充值】ChatGPT GO- 卡充渠道-（质保订阅）",
+        "zh-TW": "【官方儲值】ChatGPT GO- 卡充通路-（保固訂閱）",
+        "en-US": "[Official Recharge] ChatGPT GO- Card Recharge Channel- (Warranty Subscription)"
       },
       "price": "27.00",
       "skus": [
@@ -262,9 +262,9 @@
       "source_id": 19,
       "category_id": 1,
       "title": {
-        "zh-CN": "ChatGPT Pro 5× iOS 充值（100 美元档）",
-        "zh-TW": "ChatGPT Pro 5× iOS 儲值（100 美元級別）",
-        "en-US": "ChatGPT Pro 5× for iOS (USD 100 tier)"
+        "zh-CN": "【官方充值】ChatGPT PRO 5X（100美金套餐）- 全区-iOS渠道-（质保订阅）",
+        "zh-TW": "【官方儲值】ChatGPT PRO 5X（100美金套餐）- 全區-iOS頻道-（保固訂閱）",
+        "en-US": "[Official Recharge] ChatGPT PRO 5X (100 USD package) - All regions - iOS channel - (Warranty subscription)"
       },
       "price": "585.00",
       "skus": [
@@ -284,9 +284,9 @@
       "source_id": 4,
       "category_id": 6,
       "title": {
-        "zh-CN": "ChatGPT Pro 20× 银行卡充值（200 美元档）",
-        "zh-TW": "ChatGPT Pro 20× 銀行卡儲值（200 美元級別）",
-        "en-US": "ChatGPT Pro 20× card top-up (USD 200 tier)"
+        "zh-CN": "【官方充值】ChatGPT PRO 20X（200美金套餐）- 菲区-卡充渠道-（质保订阅）",
+        "zh-TW": "【官方儲值】ChatGPT PRO 20X（200美金套餐）- 菲區-卡充通路-（保固訂閱）",
+        "en-US": "[Official Recharge] ChatGPT PRO 20X (200 USD Package) - Philippines - Card Recharge Channel - (Warranty Subscription)"
       },
       "price": "980.00",
       "skus": [
@@ -326,9 +326,9 @@
       "source_id": 21,
       "category_id": 5,
       "title": {
-        "zh-CN": "Codex 额度充值",
-        "zh-TW": "Codex 額度儲值",
-        "en-US": "Codex credits"
+        "zh-CN": "【官方充值】codex额度充值",
+        "zh-TW": "【官方充值】codex額度充值",
+        "en-US": "【Official Recharge】codex quota recharge"
       },
       "price": "72.00",
       "skus": [
@@ -388,9 +388,9 @@
       "source_id": 15,
       "category_id": 1,
       "title": {
-        "zh-CN": "ChatGPT Plus iOS 年卡",
-        "zh-TW": "ChatGPT Plus iOS 年卡",
-        "en-US": "ChatGPT Plus annual plan for iOS"
+        "zh-CN": "【官方充值】ChatGPT PLUS 年卡- 全区-iOS渠道-（质保订阅）",
+        "zh-TW": "【官方儲值】ChatGPT PLUS 年卡- 全區-iOS頻道-（保固訂閱）",
+        "en-US": "[Official Recharge] ChatGPT PLUS Annual Card - All Regions - iOS Channel - (Warranty Subscription)"
       },
       "price": "1170.00",
       "skus": [
@@ -410,9 +410,9 @@
       "source_id": 6,
       "category_id": 6,
       "title": {
-        "zh-CN": "ChatGPT Pro 5× 银行卡充值（100 美元档）",
-        "zh-TW": "ChatGPT Pro 5× 銀行卡儲值（100 美元級別）",
-        "en-US": "ChatGPT Pro 5× card top-up (USD 100 tier)"
+        "zh-CN": "【官方充值】ChatGPT PRO 5X(100美金套餐）- 卡充渠道-（质保订阅）",
+        "zh-TW": "【官方儲值】ChatGPT PRO 5X(100美金套餐）- 卡充通路-（保固訂閱）",
+        "en-US": "[Official Recharge] ChatGPT PRO 5X (100 USD Package) - Card Recharge Channel - (Warranty Subscription)"
       },
       "price": "620.00",
       "skus": [
@@ -452,9 +452,9 @@
       "source_id": 8,
       "category_id": 3,
       "title": {
-        "zh-CN": "Codex 美国实体卡短信服务（单次）",
-        "zh-TW": "Codex 美國實體卡簡訊服務（單次）",
-        "en-US": "Codex US SIM SMS service (single use)"
+        "zh-CN": "codex接码一次（美国实体卡） 超高质量",
+        "zh-TW": "codex接碼一次（美國實體卡） 超高品質",
+        "en-US": "Codex SMS verification — single use, US physical SIM"
       },
       "price": "3.00",
       "skus": [
@@ -474,9 +474,9 @@
       "source_id": 20,
       "category_id": 1,
       "title": {
-        "zh-CN": "ChatGPT Pro 20× iOS 充值（200 美元档）",
-        "zh-TW": "ChatGPT Pro 20× iOS 儲值（200 美元級別）",
-        "en-US": "ChatGPT Pro 20× for iOS (USD 200 tier)"
+        "zh-CN": "【官方充值】ChatGPT PRO 20X(200美金套餐）- 全区-iOS渠道-（质保订阅）",
+        "zh-TW": "【官方儲值】ChatGPT PRO 20X(100美金套餐）- 全區-iOS通路-（保固訂閱）",
+        "en-US": "[Official Recharge] ChatGPT PRO 20X (100 USD package) - All regions - iOS channel - (Warranty subscription)"
       },
       "price": "1170.00",
       "skus": [
@@ -496,9 +496,9 @@
       "source_id": 9,
       "category_id": 3,
       "title": {
-        "zh-CN": "Codex 美国短信服务（30 天）",
-        "zh-TW": "Codex 美國簡訊服務（30 天）",
-        "en-US": "Codex US SMS service (30 days)"
+        "zh-CN": "codex 美区长效30天接码",
+        "zh-TW": "codex 美区长效30天接码",
+        "en-US": "Codex US SMS verification — valid for 30 days"
       },
       "price": "10.00",
       "skus": [
@@ -518,9 +518,9 @@
       "source_id": 31,
       "category_id": 8,
       "title": {
-        "zh-CN": "Grok 美国区订阅兑换码",
-        "zh-TW": "Grok 美國區訂閱兌換碼",
-        "en-US": "Grok US subscription codes"
+        "zh-CN": "【官方充值】美区 卡充-Grok-全档位- CDK",
+        "zh-TW": "【官方充值】美區 卡充-Grok-全檔位- CDK",
+        "en-US": "[Official Recharge] US Card Recharge-Grok-All Levels-CDK"
       },
       "price": "55.00",
       "skus": [
@@ -570,9 +570,9 @@
       "source_id": 30,
       "category_id": 1,
       "title": {
-        "zh-CN": "ChatGPT Pro 50× iOS 充值（500 美元档）",
-        "zh-TW": "ChatGPT Pro 50× iOS 儲值（500 美元級別）",
-        "en-US": "ChatGPT Pro 50× for iOS (USD 500 tier)"
+        "zh-CN": "【官方充值】ChatGPT PRO 50x（500美金套餐）- 全区-iOS渠道-（质保订阅）",
+        "zh-TW": "ChatGPT Pro 25x（500💲） iOS頻道",
+        "en-US": "ChatGPT Pro 25x (500💲) iOS channel"
       },
       "price": "3050.00",
       "skus": [
@@ -592,9 +592,9 @@
       "source_id": 28,
       "category_id": 6,
       "title": {
-        "zh-CN": "ChatGPT Pro 50× 银行卡充值（500 美元档）",
-        "zh-TW": "ChatGPT Pro 50× 銀行卡儲值（500 美元級別）",
-        "en-US": "ChatGPT Pro 50× card top-up (USD 500 tier)"
+        "zh-CN": "【官方充值】ChatGPT PRO 50X(500美金套餐）- 卡充渠道-（质保订阅）",
+        "zh-TW": "【官方儲值】ChatGPT PRO 25X(500美金套餐）- 卡充通路-（保固訂閱）",
+        "en-US": "[Official Recharge] ChatGPT PRO 25X (500 USD Package) - Card Recharge Channel - (Warranty Subscription)"
       },
       "price": "3000.00",
       "skus": [
@@ -634,9 +634,9 @@
       "source_id": 23,
       "category_id": 6,
       "title": {
-        "zh-CN": "ChatGPT Pro 10× 银行卡续订（到期前 3 天内）",
-        "zh-TW": "ChatGPT Pro 10× 銀行卡續訂（到期前 3 天內）",
-        "en-US": "ChatGPT Pro 10× card renewal (within 3 days of expiry)"
+        "zh-CN": "ChatGPT PRO 10X 卡充临期续费专用自动换绑卡续订（只限三天内到期账号）",
+        "zh-TW": "ChatGPT PRO 10X 卡充臨期續費專用自動換綁卡續約（僅限三天內到期帳號）",
+        "en-US": "ChatGPT PRO 10X Special automatic card replacement and renewal for card recharge and renewal (only for accounts expiring within three days)"
       },
       "price": "990.00",
       "skus": [
@@ -656,9 +656,9 @@
       "source_id": 25,
       "category_id": 2,
       "title": {
-        "zh-CN": "Claude Max 5× iOS 充值",
-        "zh-TW": "Claude Max 5× iOS 儲值",
-        "en-US": "Claude Max 5× for iOS"
+        "zh-CN": "Claude Max 5X iOS渠道",
+        "zh-TW": "Claude Max 5X iOS頻道",
+        "en-US": "Claude Max 5X via iOS"
       },
       "price": "780.00",
       "skus": [
@@ -678,7 +678,7 @@
       "source_id": 41,
       "category_id": 4,
       "title": {
-        "zh-CN": "Gemini 订阅兑换码",
+        "zh-CN": "【官方充值】Gemini卡冲CDK",
         "zh-TW": "Gemini 訂閱兌換碼",
         "en-US": "Gemini subscription codes"
       },
@@ -740,7 +740,7 @@
       "source_id": 39,
       "category_id": 6,
       "title": {
-        "zh-CN": "ChatGPT Team 席位充值",
+        "zh-CN": "【官方充值】ChatGPT Team- 席位-卡充渠道(质保订阅）",
         "zh-TW": "ChatGPT Team 席位儲值",
         "en-US": "ChatGPT Team seats"
       },
@@ -792,9 +792,9 @@
       "source_id": 27,
       "category_id": 5,
       "title": {
-        "zh-CN": "OpenAI API 额度",
-        "zh-TW": "OpenAI API 額度",
-        "en-US": "OpenAI API credits"
+        "zh-CN": "openai 官key（api）额度充值",
+        "zh-TW": "openai官key（15折）",
+        "en-US": "OpenAI API credit — 15% off"
       },
       "price": "70.00",
       "skus": [
