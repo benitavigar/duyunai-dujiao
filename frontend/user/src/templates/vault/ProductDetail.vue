@@ -176,11 +176,15 @@
               <Button class="h-12 flex-1 rounded-full text-[17px] font-bold" :disabled="!canPurchase" @click="buyNow"><Zap /> {{ t('productDetail.buyNow') }}</Button>
               <Button variant="outline" class="h-12 rounded-full text-[17px] font-bold" :disabled="!canPurchase" @click="addToCart"><ShoppingCart /> {{ t('productDetail.addToCart') }}</Button>
             </template>
+            <div v-if="canShareAffiliateLink" class="w-full space-y-1">
+              <Button variant="ghost" class="h-10 w-full rounded-full text-[15px] font-semibold" @click="copyAffiliateLink"><Link2 /> {{ t('productDetail.copyAffiliateLink') }}</Button>
+              <p v-if="affiliateRateHint" class="text-center text-xs text-muted-foreground">{{ affiliateRateHint }}</p>
+            </div>
           </div>
 
           <div class="mt-4 flex items-center gap-3 rounded-md bg-[color:var(--teal-soft)] px-[18px] py-3.5 text-[color:var(--teal-strong)]">
-            <TicketCheck class="h-[22px] w-[22px] flex-none" />
-            <span class="text-sm font-semibold">{{ t('productDetail.deliveryReassurance') }}</span>
+            <component :is="product.fulfillment_type === 'manual' ? Pencil : TicketCheck" class="h-[22px] w-[22px] flex-none" />
+            <span class="text-sm font-semibold">{{ product.fulfillment_type === 'manual' ? t('productDetail.deliveryReassuranceManual') : t('productDetail.deliveryReassurance') }}</span>
           </div>
         </div>
       </section>
@@ -210,7 +214,7 @@
       </section>
 
       <div class="py-6 text-center">
-        <Button as-child variant="ghost" size="sm" class="rounded-full"><RouterLink to="/products"><ArrowLeft /> {{ t('productDetail.backToProducts') }}</RouterLink></Button>
+        <Button as-child variant="ghost" size="sm" class="rounded-full"><RouterLink :to="backToListTo"><ArrowLeft /> {{ t('productDetail.backToProducts') }}</RouterLink></Button>
       </div>
 
       <!-- 移动端固定购买条 -->
@@ -239,7 +243,7 @@
       <p>{{ t('productDetail.notFound') }}</p>
       <div class="mt-2 flex flex-wrap justify-center gap-2.5">
         <Button size="sm" class="rounded-full" @click="loadProduct"><RotateCw /> {{ t('errorBoundary.retry') }}</Button>
-        <Button as-child variant="outline" size="sm" class="rounded-full"><RouterLink to="/products">{{ t('productDetail.backToProducts') }}</RouterLink></Button>
+        <Button as-child variant="outline" size="sm" class="rounded-full"><RouterLink :to="backToListTo">{{ t('productDetail.backToProducts') }}</RouterLink></Button>
       </div>
     </div>
   </div>
@@ -249,7 +253,7 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  AlertCircle, ArrowLeft, ChevronRight, Lock, Minus, Package, Pencil, Plus,
+  AlertCircle, ArrowLeft, ChevronRight, Link2, Lock, Minus, Package, Pencil, Plus,
   RotateCw, ShoppingCart, Tag, TicketCheck, UserPlus, Zap,
 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
@@ -295,7 +299,9 @@ const {
   quantityEffectiveLimit, quantityEffectiveMin, handleQuantityInput,
   requiresLogin, requiresSKUSelection, canPurchase, cannotPurchaseReason,
   categoryName, images,
+  backToListTo,
   addToCart, buyNow, goLogin, loadProduct,
+  canShareAffiliateLink, copyAffiliateLink, affiliateRateHint,
   mobileBarShowMemberPrice, mobileBarMemberPriceDisplay,
   mobileBarShowSkuPromotionPrice, mobileBarSkuPromotionPriceDisplay,
   mobileBarShowSkuPrice, mobileBarSkuPriceDisplay,

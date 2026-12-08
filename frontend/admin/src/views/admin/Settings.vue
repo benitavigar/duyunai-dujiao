@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import RichEditor from '@/components/RichEditor.vue'
@@ -48,6 +49,7 @@ const footerLinksMaxCount = 20
 
 const registrationForm = reactive({
   registration_enabled: true,
+  invite_only_enabled: false,
   email_verification_enabled: true,
   email_domain_allowlist_enabled: false,
   allowed_email_domains_text: '',
@@ -218,7 +220,7 @@ const form = reactive({
   },
   scripts: [] as SiteScriptItem[],
   footer_links: [] as FooterLinkItem[],
-  storefront_template: 'classic' as 'classic' | 'vault',
+  storefront_template: 'classic' as 'classic' | 'vault' | 'atelier',
   template_mode: 'card' as 'card' | 'list',
 })
 
@@ -457,7 +459,9 @@ const fetchSettings = async () => {
       form.template_mode = rawTemplateMode === 'list' ? 'list' : 'card'
 
       const rawStorefrontTemplate = String(data.storefront_template || 'classic').trim()
-      form.storefront_template = rawStorefrontTemplate === 'vault' ? 'vault' : 'classic'
+      form.storefront_template = rawStorefrontTemplate === 'vault' || rawStorefrontTemplate === 'atelier'
+        ? rawStorefrontTemplate
+        : 'classic'
     }
 
     if (orderRes.data && orderRes.data.data) {
@@ -555,6 +559,7 @@ const fetchSettings = async () => {
     if (registrationRes.data && registrationRes.data.data) {
       const regData = registrationRes.data.data as Record<string, unknown>
       registrationForm.registration_enabled = regData.registration_enabled !== false
+      registrationForm.invite_only_enabled = regData.invite_only_enabled === true
       registrationForm.email_verification_enabled = regData.email_verification_enabled !== false
       registrationForm.email_domain_allowlist_enabled = regData.email_domain_allowlist_enabled === true
       registrationForm.allowed_email_domains_text = joinAllowedEmailDomains(regData.allowed_email_domains)
@@ -597,6 +602,7 @@ const saveRegistrationSettings = async () => {
     key: 'registration_config',
     value: {
       registration_enabled: registrationForm.registration_enabled,
+      invite_only_enabled: registrationForm.invite_only_enabled,
       email_verification_enabled: registrationForm.email_verification_enabled,
       email_domain_allowlist_enabled: registrationForm.email_domain_allowlist_enabled,
       allowed_email_domains: splitAllowedEmailDomains(registrationForm.allowed_email_domains_text),
@@ -853,6 +859,16 @@ onMounted(() => {
             <div>
               <Label for="registration-enabled" class="text-sm font-medium">{{ t('admin.settings.registration.registrationEnabled') }}</Label>
               <p class="text-xs text-muted-foreground">{{ t('admin.settings.registration.registrationEnabledDesc') }}</p>
+            </div>
+          </div>
+          <div v-if="registrationForm.registration_enabled" class="flex flex-col gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3 sm:flex-row sm:items-center">
+            <Switch id="invite-only-enabled" v-model="registrationForm.invite_only_enabled" />
+            <div>
+              <Label for="invite-only-enabled" class="text-sm font-medium">{{ t('admin.settings.registration.inviteOnlyEnabled') }}</Label>
+              <p class="text-xs text-muted-foreground">
+                {{ t('admin.settings.registration.inviteOnlyEnabledDesc') }}
+                <RouterLink to="/invite-codes" class="text-primary underline-offset-4 hover:underline">{{ t('admin.settings.registration.inviteOnlyManageLink') }}</RouterLink>
+              </p>
             </div>
           </div>
           <div class="flex flex-col gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3 sm:flex-row sm:items-center">
@@ -1127,7 +1143,7 @@ onMounted(() => {
 
       <!-- Template Mode Tab -->
       <TabsContent value="template" :forceMount="true" v-show="currentTab === 'template'" class="space-y-6 mt-0">
-      <!-- Storefront theme: classic / vault -->
+      <!-- Storefront theme: classic / vault / atelier -->
       <div class="rounded-xl border border-border bg-card">
         <div class="flex flex-col gap-3 border-b border-border bg-muted/40 px-6 py-4">
           <div>
@@ -1136,7 +1152,7 @@ onMounted(() => {
           </div>
         </div>
         <div class="px-6 py-6">
-          <RadioGroup v-model="form.storefront_template" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <RadioGroup v-model="form.storefront_template" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <!-- Classic -->
             <Label
               class="relative flex cursor-pointer flex-col items-center gap-3 rounded-xl border-2 p-6 transition-all"
@@ -1182,6 +1198,33 @@ onMounted(() => {
                 <div class="mt-1 text-xs text-muted-foreground">{{ t('admin.settings.template.vaultModeDesc') }}</div>
               </div>
               <div v-if="form.storefront_template === 'vault'" class="absolute right-3 top-3">
+                <svg class="h-5 w-5 text-primary" fill="currentColor" viewBox="0 0 20 20">
+                  <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" />
+                </svg>
+              </div>
+            </Label>
+
+            <!-- Atelier -->
+            <Label
+              class="relative flex cursor-pointer flex-col items-center gap-3 rounded-xl border-2 p-6 transition-all"
+              :class="form.storefront_template === 'atelier'
+                ? 'border-primary bg-primary/5 ring-1 ring-primary/20'
+                : 'border-border hover:border-muted-foreground/30'"
+            >
+              <RadioGroupItem value="atelier" class="sr-only" />
+              <div class="flex h-16 w-16 items-center justify-center rounded-xl" :class="form.storefront_template === 'atelier' ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'">
+                <svg class="h-8 w-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
+                  <rect x="4" y="3.5" width="16" height="3.5" rx="1.75" />
+                  <rect x="3.5" y="10" width="7" height="10" rx="1.75" />
+                  <rect x="13.5" y="10" width="7" height="4.25" rx="1.5" />
+                  <rect x="13.5" y="16" width="7" height="4" rx="1.5" />
+                </svg>
+              </div>
+              <div class="text-center">
+                <div class="font-semibold" :class="form.storefront_template === 'atelier' ? 'text-primary' : ''">{{ t('admin.settings.template.atelierMode') }}</div>
+                <div class="mt-1 text-xs text-muted-foreground">{{ t('admin.settings.template.atelierModeDesc') }}</div>
+              </div>
+              <div v-if="form.storefront_template === 'atelier'" class="absolute right-3 top-3">
                 <svg class="h-5 w-5 text-primary" fill="currentColor" viewBox="0 0 20 20">
                   <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" />
                 </svg>

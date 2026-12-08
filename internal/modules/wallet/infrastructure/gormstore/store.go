@@ -4,12 +4,14 @@ import (
 	"errors"
 	"strings"
 
-	walletcontract "github.com/dujiao-next/internal/modules/wallet/contract"
-	walletdomain "github.com/dujiao-next/internal/modules/wallet/domain"
 	"github.com/dujiao-next/internal/persistence/gormutil"
-
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	memberlevelgormstore "github.com/dujiao-next/internal/modules/memberlevel/infrastructure/gormstore"
+	walletcontract "github.com/dujiao-next/internal/modules/wallet/contract"
+	walletdomain "github.com/dujiao-next/internal/modules/wallet/domain"
 )
 
 type Store struct{ db *gorm.DB }
@@ -40,6 +42,9 @@ func UseTransaction(tx *gorm.DB) walletcontract.Transaction {
 }
 
 func (s *Store) WithinTransaction(fn func(walletcontract.Transaction) error) error {
+	if s == nil || s.db == nil {
+		return walletcontract.ErrTransactionRequired
+	}
 	if fn == nil {
 		return nil
 	}
@@ -117,6 +122,22 @@ func (s *Store) CreateTransaction(transaction *walletdomain.Transaction) error {
 	return s.db.Create(transaction).Error
 }
 
+// CountOrderTransactionsByType 统计订单在某一流水类型下已经发生的次数，
+// 用于给订单余额分配生成轮次幂等键。
+func (s *Store) CountOrderTransactionsByType(orderID uint, transactionType string) (int64, error) {
+	transactionType = strings.TrimSpace(transactionType)
+	if orderID == 0 || transactionType == "" {
+		return 0, nil
+	}
+	var count int64
+	if err := s.db.Model(&walletdomain.Transaction{}).
+		Where("order_id = ? AND type = ? AND deleted_at IS NULL", orderID, transactionType).
+		Count(&count).Error; err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 func (s *Store) GetTransactionByReference(reference string) (*walletdomain.Transaction, error) {
 	reference = strings.TrimSpace(reference)
 	if reference == "" {
@@ -169,6 +190,11 @@ func (s *Store) CreateRechargeOrder(order *walletdomain.RechargeOrder) error {
 
 func (s *Store) UpdateRechargeOrder(order *walletdomain.RechargeOrder) error {
 	return s.db.Save(order).Error
+}
+
+// ApplyRechargeRefund 使用当前退款事务扣回用户累计充值并检查等级回退。
+func (s *Store) ApplyRechargeRefund(userID uint, amount decimal.Decimal) error {
+	return memberlevelgormstore.OnRechargeRefunded(s.db, userID, amount)
 }
 
 func (s *Store) GetRechargeOrderByRechargeNo(userID uint, rechargeNo string) (*walletdomain.RechargeOrder, error) {
@@ -327,4 +353,24 @@ func (s *Store) GetRechargeOrdersByPaymentIDs(paymentIDs []uint) ([]walletdomain
 		return nil, err
 	}
 	return orders, nil
+}
+
+func (s *Store) GetRechargeOrderByID(id uint) (*walletdomain.RechargeOrder, error) {
+	if id == 0 {
+		return nil, nil
+	}
+	var order walletdomain.RechargeOrder
+	if err := s.db.Where("id = ? AND deleted_at IS NULL", id).First(&order).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &order, nil
+}
+
+func (s *Store) ListRechargeRefunds(id uint) ([]walletdomain.Transaction, error) {
+	rows := []walletdomain.Transaction{}
+	err := s.db.Where("recharge_order_id = ? AND type = ? AND deleted_at IS NULL", id, "admin_refund").Order("id DESC").Find(&rows).Error
+	return rows, err
 }

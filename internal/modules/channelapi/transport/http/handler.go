@@ -18,6 +18,7 @@ import (
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 
 	externalidentitydomain "github.com/dujiao-next/internal/modules/identity/externalidentity/domain"
+	memberlevelapp "github.com/dujiao-next/internal/modules/memberlevel/application"
 	"github.com/dujiao-next/internal/shared/jsonmap"
 	"github.com/dujiao-next/internal/shared/money"
 
@@ -67,6 +68,7 @@ type TelegramIdentityInput struct {
 	FirstName     string
 	LastName      string
 	AvatarURL     string
+	InviteCode    string
 }
 
 type BindTelegramIdentityInput struct {
@@ -179,6 +181,9 @@ type IdentityService interface {
 
 type MemberLevelService interface {
 	ResolveMemberPrice(levelID, productID, skuID uint, basePrice decimal.Decimal) (decimal.Decimal, decimal.Decimal)
+	// ResolveCatalogPrice 是目录与下单共用的取价规则（专属价与会员价取更低者）。
+	ResolveCatalogPrice(book memberlevelapp.UserPriceBook, levelID, productID, skuID uint, base decimal.Decimal) (price decimal.Decimal, hit bool, exclusive bool)
+	LoadUserPriceBook(userID uint) (memberlevelapp.UserPriceBook, error)
 }
 
 type Settings interface {
@@ -199,6 +204,8 @@ type Payments interface {
 	GetWalletRechargeChannels() ([]paymentdomain.PaymentChannel, error)
 	ListChannels(filter PaymentChannelListFilter) ([]paymentdomain.PaymentChannel, int64, error)
 	GetAllowedChannelsForProducts(productIDs []uint) ([]paymentdomain.PaymentChannel, error)
+	FilterOrderEligibleChannels(channels []paymentdomain.PaymentChannel, order *orderdomain.Order) []paymentdomain.PaymentChannel
+	FilterWalletEligibleChannels(channels []paymentdomain.PaymentChannel, userID uint) ([]paymentdomain.PaymentChannel, error)
 	CreatePayment(input CreatePaymentInput) (*CreatePaymentResult, error)
 }
 

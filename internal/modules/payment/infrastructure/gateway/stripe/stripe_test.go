@@ -89,6 +89,60 @@ func TestCreatePaymentWeChatPayClientOption(t *testing.T) {
 	}
 }
 
+func TestCreatePaymentCustomerEmail(t *testing.T) {
+	tests := []struct {
+		name          string
+		email         string
+		expectSet     bool
+		expectedValue string
+	}{
+		{name: "WithEmail", email: " user@example.com ", expectSet: true, expectedValue: "user@example.com"},
+		{name: "EmptyEmail", email: "", expectSet: false},
+		{name: "WhitespaceEmail", email: "   ", expectSet: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var form url.Values
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				form, _ = url.ParseQuery(string(body))
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"id":"cs_test_123","url":"https://checkout.stripe.com/c/pay/cs_test_123","status":"open"}`))
+			}))
+			defer server.Close()
+
+			cfg, err := ParseConfig(map[string]interface{}{
+				"secret_key":           "sk_test_123",
+				"webhook_secret":       "whsec_123",
+				"success_url":          "https://example.com/payment?stripe_return=1",
+				"cancel_url":           "https://example.com/payment?stripe_cancel=1",
+				"api_base_url":         server.URL,
+				"payment_method_types": []interface{}{"card"},
+			})
+			if err != nil {
+				t.Fatalf("parse config failed: %v", err)
+			}
+
+			_, err = CreatePayment(context.Background(), cfg, CreateInput{
+				OrderNo:  "ORDER-1002",
+				Amount:   "9.90",
+				Currency: "CNY",
+				Email:    tc.email,
+			})
+			if err != nil {
+				t.Fatalf("create payment failed: %v", err)
+			}
+			got := form.Get("customer_email")
+			if tc.expectSet && got != tc.expectedValue {
+				t.Fatalf("expected customer_email %q, got %q", tc.expectedValue, got)
+			}
+			if !tc.expectSet && got != "" {
+				t.Fatalf("expected no customer_email, got %q", got)
+			}
+		})
+	}
+}
+
 func TestVerifyAndParseWebhookCheckoutCompleted(t *testing.T) {
 	now := time.Unix(1760000000, 0)
 	cfg := &Config{
@@ -160,6 +214,66 @@ func TestVerifyAndParseWebhookInvalidSignature(t *testing.T) {
 	_, err := VerifyAndParseWebhook(cfg, headers, body, now)
 	if err == nil {
 		t.Fatalf("expected verify error")
+	}
+}
+
+// TestValidateConfigEmptyPaymentMethodTypes 验证空 payment_method_types（使用 Dashboard 动态支付方式）可以通过校验。
+func TestValidateConfigEmptyPaymentMethodTypes(t *testing.T) {
+	cfg, err := ParseConfig(map[string]interface{}{
+		"secret_key":     "sk_test_123",
+		"webhook_secret": "whsec_123",
+		"success_url":    "https://example.com/payment?stripe_return=1",
+		"cancel_url":     "https://example.com/payment?stripe_cancel=1",
+		// 不传 payment_method_types，对应用户在界面留空的场景
+	})
+	if err != nil {
+		t.Fatalf("parse config failed: %v", err)
+	}
+	if err := ValidateConfig(cfg); err != nil {
+		t.Fatalf("empty payment_method_types should be valid (dynamic payment methods): %v", err)
+	}
+	if len(cfg.PaymentMethodTypes) != 0 {
+		t.Fatalf("expected empty PaymentMethodTypes after Normalize, got %v", cfg.PaymentMethodTypes)
+	}
+}
+
+// TestCreatePaymentNilPaymentMethodTypes 验证 payment_method_types 为空时，CreatePayment 不向 Stripe 发送该参数。
+func TestCreatePaymentNilPaymentMethodTypes(t *testing.T) {
+	var form url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		form, _ = url.ParseQuery(string(body))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"cs_test_456","url":"https://checkout.stripe.com/c/pay/cs_test_456","status":"open"}`))
+	}))
+	defer server.Close()
+
+	cfg, err := ParseConfig(map[string]interface{}{
+		"secret_key":     "sk_test_123",
+		"webhook_secret": "whsec_123",
+		"success_url":    "https://example.com/payment?stripe_return=1",
+		"cancel_url":     "https://example.com/payment?stripe_cancel=1",
+		"api_base_url":   server.URL,
+		// 不传 payment_method_types
+	})
+	if err != nil {
+		t.Fatalf("parse config failed: %v", err)
+	}
+
+	result, err := CreatePayment(context.Background(), cfg, CreateInput{
+		OrderNo:  "ORDER-2001",
+		Amount:   "9.90",
+		Currency: "USD",
+	})
+	if err != nil {
+		t.Fatalf("create payment failed: %v", err)
+	}
+	if result.SessionID != "cs_test_456" {
+		t.Fatalf("unexpected session id: %s", result.SessionID)
+	}
+	// 新版 API 不允许携带 payment_method_types，验证请求中确实未发送。
+	if _, present := form["payment_method_types[]"]; present {
+		t.Fatalf("payment_method_types[] must not be sent when using dynamic payment methods, got: %v", form["payment_method_types[]"])
 	}
 }
 

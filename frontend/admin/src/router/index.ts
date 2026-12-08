@@ -61,6 +61,12 @@ const routes = [
         meta: { permission: 'GET:/admin/gift-cards' },
       },
       {
+        path: 'invite-codes',
+        name: 'invite-codes',
+        component: () => import('@/views/admin/InviteCodes.vue'),
+        meta: { permission: 'GET:/admin/invite-codes' },
+      },
+      {
         path: 'orders',
         name: 'orders',
         component: () => import('@/views/admin/Orders.vue'),
@@ -177,6 +183,12 @@ const routes = [
         name: 'member-levels',
         component: () => import('@/views/admin/MemberLevels.vue'),
         meta: { permission: 'GET:/admin/member-levels' },
+      },
+      {
+        path: 'user-prices',
+        name: 'user-prices',
+        component: () => import('@/views/admin/UserPrices.vue'),
+        meta: { permission: 'GET:/admin/member-user-prices' },
       },
       {
         path: 'settings',

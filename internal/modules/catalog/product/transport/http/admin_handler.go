@@ -1,6 +1,7 @@
 package producthttp
 
 import (
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/dujiao-next/internal/modules/catalog/product/manualform"
 	"github.com/dujiao-next/internal/platform/http/ginutil"
 	"github.com/dujiao-next/internal/platform/http/response"
+	"github.com/dujiao-next/internal/shared/money"
 
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
@@ -23,7 +25,7 @@ import (
 
 // ProductQueries 是后台商品列表/详情读取所需的最小用例接口。
 type ProductQueries interface {
-	ListAdmin(categoryID, search, fulfillmentType, stockStatus string, hasWholesalePrices *bool, lowStockThreshold int, page, pageSize int) ([]productdomain.Product, int64, error)
+	ListAdmin(categoryID, search, fulfillmentType, stockStatus string, hasWholesalePrices, isActive *bool, lowStockThreshold int, page, pageSize int) ([]productdomain.Product, int64, error)
 	GetAdminByID(id string) (*productdomain.Product, error)
 	ApplyAutoStockCounts(products []productdomain.Product) error
 }
@@ -98,24 +100,31 @@ func (h *AdminProductHandler) GetAdminProducts(c *gin.Context) {
 	if stockStatus == "" {
 		stockStatus = c.Query("stock_staus")
 	}
-	hasWholesalePrices, err := parseWholesaleFilter(c.Query("wholesale"))
+	hasWholesalePrices, err := parseTriStateBoolFilter(c.Query("wholesale"))
 	if err != nil {
 		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", err)
 		return
 	}
 	if hasWholesalePrices == nil {
-		hasWholesalePrices, err = parseWholesaleFilter(c.Query("has_wholesale_prices"))
+		hasWholesalePrices, err = parseTriStateBoolFilter(c.Query("has_wholesale_prices"))
 		if err != nil {
 			ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", err)
 			return
 		}
+	}
+	// 三态上架筛选：?is_active=1 仅已上架，?is_active=0 仅已下架，缺省/ all 不限。
+	// 与 search / category_id / stock_status / wholesale 之间是 AND 关系，可任意组合。
+	isActive, err := parseTriStateBoolFilter(c.Query("is_active"))
+	if err != nil {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", err)
+		return
 	}
 
 	lowStockThreshold := 0
 	if h.settings != nil {
 		lowStockThreshold = h.settings.GetDashboardLowStockThreshold()
 	}
-	products, total, err := h.products.ListAdmin(categoryID, search, fulfillmentType, stockStatus, hasWholesalePrices, lowStockThreshold, page, pageSize)
+	products, total, err := h.products.ListAdmin(categoryID, search, fulfillmentType, stockStatus, hasWholesalePrices, isActive, lowStockThreshold, page, pageSize)
 	if err != nil {
 		ginutil.RespondError(c, response.CodeInternal, "error.product_fetch_failed", err)
 		return
@@ -132,7 +141,7 @@ func (h *AdminProductHandler) GetAdminProducts(c *gin.Context) {
 	response.SuccessWithPage(c, products, pagination)
 }
 
-func parseWholesaleFilter(raw string) (*bool, error) {
+func parseTriStateBoolFilter(raw string) (*bool, error) {
 	value := strings.ToLower(strings.TrimSpace(raw))
 	switch value {
 	case "", "all":
@@ -191,9 +200,11 @@ type ProductSKURequest struct {
 	SpecValuesJSON   map[string]interface{} `json:"spec_values"`
 	PriceAmount      float64                `json:"price_amount" binding:"required"`
 	CostPriceAmount  float64                `json:"cost_price_amount"`
-	ManualStockTotal int                    `json:"manual_stock_total"`
-	IsActive         *bool                  `json:"is_active"`
-	SortOrder        int                    `json:"sort_order"`
+	ManualStockTotal *int                   `json:"manual_stock_total"`
+	// AffiliateRatePercent 为 SKU 级返利比例；未携带表示保留现有比例，显式 null 表示继承商品/全站比例。
+	AffiliateRatePercent json.RawMessage `json:"affiliate_rate_percent"`
+	IsActive             *bool           `json:"is_active"`
+	SortOrder            int             `json:"sort_order"`
 }
 
 type WholesalePriceRequest struct {
@@ -226,9 +237,37 @@ type CreateProductRequest struct {
 	ManualStockTotal    *int                     `json:"manual_stock_total"`
 	SKUs                []ProductSKURequest      `json:"skus"`
 	PaymentChannelIDs   []uint                   `json:"payment_channel_ids"`
-	IsAffiliateEnabled  *bool                    `json:"is_affiliate_enabled"`
-	IsActive            *bool                    `json:"is_active"`
-	SortOrder           int                      `json:"sort_order"`
+	// AffiliateRatePercent 为商品级返利比例：未携带表示保留现有比例，null 表示继承全站，0 表示不参与返利。
+	AffiliateRatePercent json.RawMessage `json:"affiliate_rate_percent"`
+	// IsAffiliateEnabled 是已废弃的旧开关，仅在未携带 affiliate_rate_percent 时生效：
+	// 升级前打开、未刷新的后台页面和旧 API 脚本只会发它，直接忽略会让「关闭返利」静默失效。
+	IsAffiliateEnabled *bool `json:"is_affiliate_enabled"`
+	IsActive           *bool `json:"is_active"`
+	SortOrder          int   `json:"sort_order"`
+}
+
+// optionalRate 解析可空的比例字段，区分「未携带」「显式 null」与具体数值。
+//
+// set=false 表示请求里没有这个键，调用方应保留原值；set=true 且 amount=nil
+// 表示显式 null（清除为继承）；否则 amount 为请求值。
+type optionalRate struct {
+	amount *money.Amount
+	set    bool
+}
+
+func parseOptionalRate(raw json.RawMessage) (optionalRate, error) {
+	if len(raw) == 0 {
+		return optionalRate{}, nil
+	}
+	// 显式 null：字段存在但值为空，语义是清除覆盖。
+	if strings.TrimSpace(string(raw)) == "null" {
+		return optionalRate{set: true}, nil
+	}
+	var amount money.Amount
+	if err := json.Unmarshal(raw, &amount); err != nil {
+		return optionalRate{}, err
+	}
+	return optionalRate{amount: &amount, set: true}, nil
 }
 
 // toWholesalePriceInputs 透传「是否提供」语义：请求未携带 wholesale_prices 时返回 nil
@@ -249,24 +288,77 @@ func toWholesalePriceInputs(items *[]WholesalePriceRequest) *[]productdomain.Who
 	return &result
 }
 
-func toProductSKUInputs(items []ProductSKURequest) []productwrite.ProductSKUInput {
+func toProductSKUInputs(items []ProductSKURequest) ([]productwrite.ProductSKUInput, error) {
 	if len(items) == 0 {
-		return nil
+		return nil, nil
 	}
 	result := make([]productwrite.ProductSKUInput, 0, len(items))
 	for _, item := range items {
+		rate, err := parseOptionalRate(item.AffiliateRatePercent)
+		if err != nil {
+			return nil, err
+		}
 		result = append(result, productwrite.ProductSKUInput{
-			ID:               item.ID,
-			SKUCode:          item.SKUCode,
-			SpecValuesJSON:   item.SpecValuesJSON,
-			PriceAmount:      decimal.NewFromFloat(item.PriceAmount),
-			CostPriceAmount:  decimal.NewFromFloat(item.CostPriceAmount),
-			ManualStockTotal: item.ManualStockTotal,
-			IsActive:         item.IsActive,
-			SortOrder:        item.SortOrder,
+			ID:                      item.ID,
+			SKUCode:                 item.SKUCode,
+			SpecValuesJSON:          item.SpecValuesJSON,
+			PriceAmount:             decimal.NewFromFloat(item.PriceAmount),
+			CostPriceAmount:         decimal.NewFromFloat(item.CostPriceAmount),
+			ManualStockTotal:        item.ManualStockTotal,
+			AffiliateRatePercent:    rate.amount,
+			AffiliateRatePercentSet: rate.set,
+			IsActive:                item.IsActive,
+			SortOrder:               item.SortOrder,
 		})
 	}
-	return result
+	return result, nil
+}
+
+// toCreateProductInput 把请求体转换为写入用例输入。
+func toCreateProductInput(req *CreateProductRequest) (productwrite.CreateProductInput, error) {
+	rate, err := parseOptionalRate(req.AffiliateRatePercent)
+	if err != nil {
+		return productwrite.CreateProductInput{}, err
+	}
+	if !rate.set && req.IsAffiliateEnabled != nil {
+		// 旧开关：true → null（跟随全站），false → 0（不参与返利），与数据迁移口径一致。
+		rate.set = true
+		if !*req.IsAffiliateEnabled {
+			zero := money.FromDecimal(decimal.Zero)
+			rate.amount = &zero
+		}
+	}
+	skus, err := toProductSKUInputs(req.SKUs)
+	if err != nil {
+		return productwrite.CreateProductInput{}, err
+	}
+	return productwrite.CreateProductInput{
+		CategoryID:              req.CategoryID,
+		Slug:                    req.Slug,
+		SeoMetaJSON:             req.SeoMetaJSON,
+		TitleJSON:               req.TitleJSON,
+		DescriptionJSON:         req.DescriptionJSON,
+		ContentJSON:             req.ContentJSON,
+		InstructionsJSON:        req.InstructionsJSON,
+		ManualFormSchemaJSON:    req.ManualFormSchema,
+		PriceAmount:             decimal.NewFromFloat(req.PriceAmount),
+		CostPriceAmount:         decimal.NewFromFloat(req.CostPriceAmount),
+		WholesalePrices:         toWholesalePriceInputs(req.WholesalePrices),
+		Images:                  req.Images,
+		Tags:                    req.Tags,
+		PurchaseType:            req.PurchaseType,
+		MinPurchaseQuantity:     req.MinPurchaseQuantity,
+		MaxPurchaseQuantity:     req.MaxPurchaseQuantity,
+		StockDisplayMode:        req.StockDisplayMode,
+		FulfillmentType:         req.FulfillmentType,
+		ManualStockTotal:        req.ManualStockTotal,
+		SKUs:                    skus,
+		PaymentChannelIDs:       req.PaymentChannelIDs,
+		AffiliateRatePercent:    rate.amount,
+		AffiliateRatePercentSet: rate.set,
+		IsActive:                req.IsActive,
+		SortOrder:               req.SortOrder,
+	}, nil
 }
 
 // CreateProduct 创建商品
@@ -277,32 +369,13 @@ func (h *AdminProductHandler) CreateProduct(c *gin.Context) {
 		return
 	}
 
-	product, err := h.writer.Create(productwrite.CreateProductInput{
-		CategoryID:           req.CategoryID,
-		Slug:                 req.Slug,
-		SeoMetaJSON:          req.SeoMetaJSON,
-		TitleJSON:            req.TitleJSON,
-		DescriptionJSON:      req.DescriptionJSON,
-		ContentJSON:          req.ContentJSON,
-		InstructionsJSON:     req.InstructionsJSON,
-		ManualFormSchemaJSON: req.ManualFormSchema,
-		PriceAmount:          decimal.NewFromFloat(req.PriceAmount),
-		CostPriceAmount:      decimal.NewFromFloat(req.CostPriceAmount),
-		WholesalePrices:      toWholesalePriceInputs(req.WholesalePrices),
-		Images:               req.Images,
-		Tags:                 req.Tags,
-		PurchaseType:         req.PurchaseType,
-		MinPurchaseQuantity:  req.MinPurchaseQuantity,
-		MaxPurchaseQuantity:  req.MaxPurchaseQuantity,
-		StockDisplayMode:     req.StockDisplayMode,
-		FulfillmentType:      req.FulfillmentType,
-		ManualStockTotal:     req.ManualStockTotal,
-		SKUs:                 toProductSKUInputs(req.SKUs),
-		PaymentChannelIDs:    req.PaymentChannelIDs,
-		IsAffiliateEnabled:   req.IsAffiliateEnabled,
-		IsActive:             req.IsActive,
-		SortOrder:            req.SortOrder,
-	})
+	input, err := toCreateProductInput(&req)
+	if err != nil {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", err)
+		return
+	}
+
+	product, err := h.writer.Create(input)
 	if err != nil {
 		if errors.Is(err, productcontract.ErrSlugExists) {
 			ginutil.RespondError(c, response.CodeBadRequest, "error.slug_exists", nil)
@@ -348,6 +421,10 @@ func (h *AdminProductHandler) CreateProduct(c *gin.Context) {
 			ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
 			return
 		}
+		if errors.Is(err, productcontract.ErrProductAffiliateRateInvalid) {
+			ginutil.RespondError(c, response.CodeBadRequest, "error.product_affiliate_rate_invalid", nil)
+			return
+		}
 		if errors.Is(err, productcontract.ErrProductSKUHasCardSecretStock) {
 			ginutil.RespondError(c, response.CodeBadRequest, "error.product_sku_has_card_secret_stock", nil)
 			return
@@ -369,32 +446,13 @@ func (h *AdminProductHandler) UpdateProduct(c *gin.Context) {
 		return
 	}
 
-	product, err := h.writer.Update(id, productwrite.CreateProductInput{
-		CategoryID:           req.CategoryID,
-		Slug:                 req.Slug,
-		SeoMetaJSON:          req.SeoMetaJSON,
-		TitleJSON:            req.TitleJSON,
-		DescriptionJSON:      req.DescriptionJSON,
-		ContentJSON:          req.ContentJSON,
-		InstructionsJSON:     req.InstructionsJSON,
-		ManualFormSchemaJSON: req.ManualFormSchema,
-		PriceAmount:          decimal.NewFromFloat(req.PriceAmount),
-		CostPriceAmount:      decimal.NewFromFloat(req.CostPriceAmount),
-		WholesalePrices:      toWholesalePriceInputs(req.WholesalePrices),
-		Images:               req.Images,
-		Tags:                 req.Tags,
-		PurchaseType:         req.PurchaseType,
-		MinPurchaseQuantity:  req.MinPurchaseQuantity,
-		MaxPurchaseQuantity:  req.MaxPurchaseQuantity,
-		StockDisplayMode:     req.StockDisplayMode,
-		FulfillmentType:      req.FulfillmentType,
-		ManualStockTotal:     req.ManualStockTotal,
-		SKUs:                 toProductSKUInputs(req.SKUs),
-		PaymentChannelIDs:    req.PaymentChannelIDs,
-		IsAffiliateEnabled:   req.IsAffiliateEnabled,
-		IsActive:             req.IsActive,
-		SortOrder:            req.SortOrder,
-	})
+	input, err := toCreateProductInput(&req)
+	if err != nil {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", err)
+		return
+	}
+
+	product, err := h.writer.Update(id, input)
 	if err != nil {
 		if errors.Is(err, productcontract.ErrNotFound) {
 			ginutil.RespondError(c, response.CodeNotFound, "error.product_not_found", nil)
@@ -442,6 +500,10 @@ func (h *AdminProductHandler) UpdateProduct(c *gin.Context) {
 		}
 		if errors.Is(err, productcontract.ErrProductSKUInvalid) {
 			ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
+			return
+		}
+		if errors.Is(err, productcontract.ErrProductAffiliateRateInvalid) {
+			ginutil.RespondError(c, response.CodeBadRequest, "error.product_affiliate_rate_invalid", nil)
 			return
 		}
 		if errors.Is(err, productcontract.ErrProductSKUHasCardSecretStock) {
@@ -644,6 +706,18 @@ type BatchProductCategoryRequest struct {
 	CategoryID uint   `json:"category_id"`
 }
 
+// BatchProductStockDisplayRequest 商品批量库存展示模式更新请求
+type BatchProductStockDisplayRequest struct {
+	IDs              []uint `json:"ids" binding:"required,min=1"`
+	StockDisplayMode string `json:"stock_display_mode" binding:"required"`
+}
+
+// BatchProductPurchaseTypeRequest 商品批量购买身份（会员/游客）更新请求
+type BatchProductPurchaseTypeRequest struct {
+	IDs          []uint `json:"ids" binding:"required,min=1"`
+	PurchaseType string `json:"purchase_type" binding:"required"`
+}
+
 type batchProductFailureItem struct {
 	ID        uint   `json:"id"`
 	ErrorCode string `json:"error_code"`
@@ -672,18 +746,22 @@ func (h *AdminProductHandler) BatchUpdateProductStatus(c *gin.Context) {
 		ginutil.RespondBindError(c, err)
 		return
 	}
+	h.batchQuickUpdate(c, req.IDs, map[string]interface{}{"is_active": req.IsActive})
+}
+
+// batchQuickUpdate 对每个商品执行 QuickUpdate，并返回成功数与失败明细。
+func (h *AdminProductHandler) batchQuickUpdate(c *gin.Context, ids []uint, fields map[string]interface{}) {
 	locale := i18n.ResolveLocale(c)
 	successCount := 0
 	failedItems := make([]batchProductFailureItem, 0)
-	for _, id := range req.IDs {
-		_, err := h.admin.QuickUpdate(strconv.FormatUint(uint64(id), 10), map[string]interface{}{"is_active": req.IsActive})
-		if err == nil {
+	for _, id := range ids {
+		if _, err := h.admin.QuickUpdate(strconv.FormatUint(uint64(id), 10), fields); err == nil {
 			successCount++
 		} else {
 			failedItems = append(failedItems, productBatchFailureFromError(locale, id, err))
 		}
 	}
-	response.Success(c, gin.H{"total": len(req.IDs), "success_count": successCount, "failed_items": failedItems})
+	response.Success(c, gin.H{"total": len(ids), "success_count": successCount, "failed_items": failedItems})
 }
 
 // BatchUpdateProductCategory 批量修改分类
@@ -693,14 +771,37 @@ func (h *AdminProductHandler) BatchUpdateProductCategory(c *gin.Context) {
 		ginutil.RespondBindError(c, err)
 		return
 	}
-	successCount := 0
-	for _, id := range req.IDs {
-		_, err := h.admin.QuickUpdate(strconv.FormatUint(uint64(id), 10), map[string]interface{}{"category_id": req.CategoryID})
-		if err == nil {
-			successCount++
-		}
+	h.batchQuickUpdate(c, req.IDs, map[string]interface{}{"category_id": req.CategoryID})
+}
+
+// BatchUpdateProductStockDisplay 批量修改前台库存展示模式
+func (h *AdminProductHandler) BatchUpdateProductStockDisplay(c *gin.Context) {
+	var req BatchProductStockDisplayRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		ginutil.RespondBindError(c, err)
+		return
 	}
-	response.Success(c, gin.H{"total": len(req.IDs), "success_count": successCount})
+	mode := productdomain.NormalizeStockDisplayMode(req.StockDisplayMode)
+	if mode == "" {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
+		return
+	}
+	h.batchQuickUpdate(c, req.IDs, map[string]interface{}{"stock_display_mode": mode})
+}
+
+// BatchUpdateProductPurchaseType 批量修改购买身份（会员/游客）
+func (h *AdminProductHandler) BatchUpdateProductPurchaseType(c *gin.Context) {
+	var req BatchProductPurchaseTypeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		ginutil.RespondBindError(c, err)
+		return
+	}
+	purchaseType := productdomain.NormalizePurchaseType(req.PurchaseType)
+	if purchaseType == "" {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
+		return
+	}
+	h.batchQuickUpdate(c, req.IDs, map[string]interface{}{"purchase_type": purchaseType})
 }
 
 // BatchDeleteProducts 批量删除商品

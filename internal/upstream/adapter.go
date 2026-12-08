@@ -22,6 +22,8 @@ var (
 	// 旧版上游对下架商品返回 product_unavailable，新版改为 200 + is_active=false；
 	// 此错误仅作为旧版兼容兜底使用。
 	ErrUpstreamProductUnavailable = errors.New("upstream product unavailable")
+	// ErrUpstreamCancelNotAllowed 上游拒绝取消订单（如订单已付款），重试也不会成功
+	ErrUpstreamCancelNotAllowed = errors.New("upstream order cannot be canceled")
 )
 
 // PingResult 连接测试结果
@@ -46,6 +48,11 @@ type ListProductsOpts struct {
 type ProductListResult struct {
 	Total int               `json:"total"`
 	Items []UpstreamProduct `json:"items"`
+	// Page/PageSize 是上游回声的分页参数。上游会把 page_size 压到自己的上限，
+	// 下游翻页时必须以这里为准，否则请求 200 条只拿回 50 条会被误判成最后一页。
+	// 旧版上游不返回这两个字段时为 0，调用方需回退到请求值。
+	Page     int `json:"page"`
+	PageSize int `json:"page_size"`
 	// IncludesInactive 上游是否真的返回了下架商品（响应回声字段）
 	// 旧上游不识别 include_inactive 参数，此字段为 false，下游不可据此推断"missing=已删除"
 	IncludesInactive bool `json:"includes_inactive"`
@@ -54,6 +61,7 @@ type ProductListResult struct {
 // UpstreamProduct 上游商品信息
 type UpstreamProduct struct {
 	ID               uint                              `json:"id"`
+	Slug             string                            `json:"slug"`
 	SeoMeta          jsonmap.JSON                      `json:"seo_meta"`
 	Title            jsonmap.JSON                      `json:"title"`
 	Description      jsonmap.JSON                      `json:"description"`

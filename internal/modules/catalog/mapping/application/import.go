@@ -12,6 +12,7 @@ import (
 	mappingdomain "github.com/dujiao-next/internal/modules/catalog/mapping/domain"
 	productcontract "github.com/dujiao-next/internal/modules/catalog/product/contract"
 	siteconnectioncontract "github.com/dujiao-next/internal/modules/siteconnection/contract"
+	siteconnectiondomain "github.com/dujiao-next/internal/modules/siteconnection/domain"
 
 	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/logger"
@@ -24,6 +25,25 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+var importSlugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+// pickImportSlug 依次尝试 上游 slug → slug-上游ID → upstream-连接ID-上游ID-毫秒时间戳。
+func (s *Service) pickImportSlug(upstreamSlug string, connectionID, upstreamProductID uint) (string, error) {
+	upstreamSlug = strings.ToLower(strings.TrimSpace(upstreamSlug))
+	if len(upstreamSlug) <= 100 && importSlugPattern.MatchString(upstreamSlug) {
+		for _, candidate := range []string{upstreamSlug, fmt.Sprintf("%s-%d", upstreamSlug, upstreamProductID)} {
+			count, err := s.products.CountBySlug(candidate, nil)
+			if err != nil {
+				return "", err
+			}
+			if count == 0 {
+				return candidate, nil
+			}
+		}
+	}
+	return fmt.Sprintf("upstream-%d-%d-%d", connectionID, upstreamProductID, time.Now().UnixMilli()), nil
+}
+
 // ImportUpstreamProduct 从上游导入商品（克隆为本地商品 + 建立映射）
 func (s *Service) ImportUpstreamProduct(connectionID uint, upstreamProductID uint, categoryID uint, slug string) (*mappingdomain.Mapping, error) {
 	return s.importUpstreamProduct(connectionID, upstreamProductID, categoryID, slug, false, nil)
@@ -34,16 +54,24 @@ func (s *Service) ImportUpstreamProductWithAutoCategory(connectionID uint, upstr
 	return s.importUpstreamProduct(connectionID, upstreamProductID, categoryID, slug, autoCreateCategory, nil)
 }
 
-// importUpstreamProduct 内部导入实现。catMap 可由批量入口预先注入以避免 N+1 的上游 ListCategories 调用；
-// 为 nil 时在需要时单次拉取。
-func (s *Service) importUpstreamProduct(connectionID uint, upstreamProductID uint, categoryID uint, slug string, autoCreateCategory bool, catMap map[uint]upstream.UpstreamCategory) (*mappingdomain.Mapping, error) {
-	// 检查是否已存在映射
+// ensureNoMapping 导入前确认该上游商品还没有映射。
+func (s *Service) ensureNoMapping(connectionID, upstreamProductID uint) error {
 	existing, err := s.mappings.GetByConnectionAndUpstreamID(connectionID, upstreamProductID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if existing != nil {
-		return nil, mappingcontract.ErrMappingAlreadyExists
+		return mappingcontract.ErrMappingAlreadyExists
+	}
+	return nil
+}
+
+// importUpstreamProduct 内部导入实现（按 ID 拉取上游商品）。catMap 可由批量入口预先注入
+// 以避免 N+1 的上游 ListCategories 调用；为 nil 时在需要时单次拉取。
+func (s *Service) importUpstreamProduct(connectionID uint, upstreamProductID uint, categoryID uint, slug string, autoCreateCategory bool, catMap map[uint]upstream.UpstreamCategory) (*mappingdomain.Mapping, error) {
+	// 检查是否已存在映射
+	if err := s.ensureNoMapping(connectionID, upstreamProductID); err != nil {
+		return nil, err
 	}
 
 	// 获取连接
@@ -81,6 +109,17 @@ func (s *Service) importUpstreamProduct(connectionID uint, upstreamProductID uin
 		return nil, mappingcontract.ErrUpstreamProductNotFound
 	}
 
+	return s.importUpstreamProductData(connectionID, conn, adapter, upProduct, categoryID, slug, autoCreateCategory, catMap)
+}
+
+// importUpstreamProductData 用已经拿到的上游商品数据完成导入。
+// 按分类批量导入时商品列表里已经是完整商品（含 SKU、内容、图片），走这里可以省掉
+// 每个商品一次 GetProduct —— 上游默认 60 次/分钟，逐商品请求会让大批量导入半路被限流。
+// 调用方负责确认映射尚不存在，且传入的商品必须处于上架状态。
+func (s *Service) importUpstreamProductData(connectionID uint, conn *siteconnectiondomain.Connection, adapter upstream.Adapter, upProduct *upstream.UpstreamProduct, categoryID uint, slug string, autoCreateCategory bool, catMap map[uint]upstream.UpstreamCategory) (*mappingdomain.Mapping, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
 	if autoCreateCategory && categoryID == 0 && upProduct.CategoryID > 0 {
 		if catMap == nil {
 			fetched, fetchErr := s.fetchUpstreamCategoryMap(ctx, adapter)
@@ -94,6 +133,11 @@ func (s *Service) importUpstreamProduct(connectionID uint, upstreamProductID uin
 			return nil, fmt.Errorf("auto create category: %w", createErr)
 		}
 		categoryID = category.ID
+	}
+	// 自动创建分类依赖上游分类；上游商品本身没有分类时无法推断，
+	// 若继续导入会得到无分类（无法上架）的商品，所以让这一条失败并提示手动指定。
+	if autoCreateCategory && categoryID == 0 && upProduct.CategoryID == 0 {
+		return nil, mappingcontract.ErrUpstreamProductNoCategory
 	}
 	if err := productdomain.ValidateCategoryAssignment(s.categories, categoryID, 0, productcontract.ErrProductCategoryInvalid); err != nil {
 		return nil, err
@@ -110,13 +154,30 @@ func (s *Service) importUpstreamProduct(connectionID uint, upstreamProductID uin
 
 	// 解析价格（先汇率转换，再应用加价比例）
 	exchangeRate := conn.ExchangeRate
-	markupPercent := conn.PriceMarkupPercent
+	// 加价按上游分类解析：分类自身 → 父分类 → 连接默认加价。
+	// 配置了分类加价却拿不到分类树时，宁可整条导入失败，也不能按默认加价把价格写低。
+	var categoryParents map[uint]uint
+	if len(conn.CategoryMarkups) > 0 {
+		if catMap != nil {
+			categoryParents = make(map[uint]uint, len(catMap))
+			for id, c := range catMap {
+				categoryParents[id] = c.ParentID
+			}
+		} else {
+			parents, ok := s.upstreamCategoryParents(ctx, adapter, conn)
+			if !ok {
+				return nil, mappingcontract.ErrUpstreamCategoryUnavailable
+			}
+			categoryParents = parents
+		}
+	}
+	markupPercent := ResolveCategoryMarkup(conn.PriceMarkupPercent, conn.CategoryMarkups, upProduct.CategoryID, categoryParents)
 	roundingMode := conn.PriceRoundingMode
 
 	priceAmount, priceErr := decimal.NewFromString(upProduct.PriceAmount)
 	if priceErr != nil {
 		logger.Warnw("import_product_price_parse_error",
-			"upstream_product_id", upstreamProductID,
+			"upstream_product_id", upProduct.ID,
 			"price_amount", upProduct.PriceAmount,
 			"error", priceErr,
 		)
@@ -136,10 +197,17 @@ func (s *Service) importUpstreamProduct(connectionID uint, upstreamProductID uin
 		}
 	}
 
-	// 自动生成 slug（如果未提供）
+	// 未指定 slug 时优先沿用上游 slug，不可用再回退自动生成
 	if slug == "" {
-		slug = fmt.Sprintf("upstream-%d-%d-%d", connectionID, upstreamProductID, time.Now().UnixMilli())
+		picked, pickErr := s.pickImportSlug(upProduct.Slug, connectionID, upProduct.ID)
+		if pickErr != nil {
+			return nil, pickErr
+		}
+		slug = picked
 	}
+
+	// 上游导入的对接商品默认不参与返利：利润空间由上游定价决定，不能悄悄跟随全站比例；需要返利时由管理员手动开启。
+	zeroAffiliateRate := money.FromDecimal(decimal.Zero)
 
 	// 创建本地商品
 	product := productdomain.Product{
@@ -160,6 +228,7 @@ func (s *Service) importUpstreamProduct(connectionID uint, upstreamProductID uin
 		ManualStockTotal:     0,
 		IsMapped:             true,
 		IsActive:             false, // 默认下架，管理员手动上架
+		AffiliateRatePercent: &zeroAffiliateRate,
 		SortOrder:            0,
 	}
 
@@ -242,7 +311,8 @@ func (s *Service) importUpstreamProduct(connectionID uint, upstreamProductID uin
 		mapping = &mappingdomain.Mapping{
 			ConnectionID:            connectionID,
 			LocalProductID:          product.ID,
-			UpstreamProductID:       upstreamProductID,
+			UpstreamProductID:       upProduct.ID,
+			UpstreamCategoryID:      upProduct.CategoryID,
 			UpstreamFulfillmentType: upstreamFulfillmentType,
 			IsActive:                true,
 			LastSyncedAt:            &now,
@@ -261,11 +331,39 @@ func (s *Service) importUpstreamProduct(connectionID uint, upstreamProductID uin
 	return mapping, nil
 }
 
+// upstreamCategoryParents 返回「上游分类 ID → 父分类 ID」，供分类加价继承使用。
+//
+// 返回值 ok=false 表示这一轮不能安全地算价：连接配置了分类加价，但分类树拉不到。
+// 此时绝不能退回连接默认加价——那会把「父分类 50%」的商品按 0% 写成成本价卖。
+// 调用方必须跳过改价（库存照常同步），等下一轮再试。
+//
+// 连接没配分类加价时返回 (nil, true)：加价与分类无关，按默认算即可。
+func (s *Service) upstreamCategoryParents(ctx context.Context, adapter upstream.Adapter, conn *siteconnectiondomain.Connection) (map[uint]uint, bool) {
+	if conn == nil || len(conn.CategoryMarkups) == 0 {
+		return nil, true
+	}
+	catMap, err := s.fetchUpstreamCategoryMap(ctx, adapter)
+	if err != nil {
+		logger.Warnw("fetch_upstream_category_parents_failed", "connection_id", conn.ID, "error", err)
+		return nil, false
+	}
+	parents := make(map[uint]uint, len(catMap))
+	for id, c := range catMap {
+		parents[id] = c.ParentID
+	}
+	return parents, true
+}
+
 // fetchUpstreamCategoryMap 拉取上游分类列表并构建 ID → 分类映射，供批量导入预取共用。
 func (s *Service) fetchUpstreamCategoryMap(ctx context.Context, adapter upstream.Adapter) (map[uint]upstream.UpstreamCategory, error) {
 	catResult, err := adapter.ListCategories(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// 适配器把分类接口 404 当成「旧版上游不支持」返回空列表；这里不能当成一棵空树，
+	// 否则继承父分类加价的商品会被按默认加价改价。
+	if !catResult.Supported {
+		return nil, errors.New("upstream does not support categories")
 	}
 	catMap := make(map[uint]upstream.UpstreamCategory, len(catResult.Categories))
 	for _, c := range catResult.Categories {
@@ -609,4 +707,95 @@ func (s *Service) ListUpstreamCategories(connectionID uint) ([]upstream.Upstream
 	}
 
 	return result.Categories, result.Supported, nil
+}
+
+// ListUpstreamCategoryCounts 拉取上游全部商品并按分类统计数量。
+// 管理端只加载首页商品用于预览，不代表分类下商品的真实数量，所以这里遍历全部分页。
+// ctx 取自请求：管理端关闭弹窗或切换连接后，剩余分页不再继续拉取。
+func (s *Service) ListUpstreamCategoryCounts(ctx context.Context, connectionID uint) (map[uint]int, int, error) {
+	conn, err := s.connections.GetByID(connectionID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if conn == nil {
+		return nil, 0, siteconnectioncontract.ErrNotFound
+	}
+
+	adapter, err := s.connections.GetAdapter(conn)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	products, err := listAllUpstreamProducts(ctx, adapter)
+	if err != nil {
+		return nil, 0, err
+	}
+	counts := make(map[uint]int)
+	for _, p := range products {
+		counts[p.CategoryID]++
+	}
+	return counts, len(products), nil
+}
+
+// maxUpstreamProductPages 全量翻页的页数上限（每页 200 条，即 20 万条商品）。
+// 上游若忽略 page 参数且 total 异常，翻页条件永远不满足，靠它兜底防止死循环。
+const maxUpstreamProductPages = 1000
+
+// upstreamProductPageSize 全量翻页时每页请求的商品数。上游 page_size 上限为 200，
+// 按上限请求能把翻页次数（以及触达上游 60 次/分钟限流的概率）压到四分之一。
+const upstreamProductPageSize = 200
+
+// listAllUpstreamProducts 逐页拉取上游全部商品。
+// 旧版上游会把 page_size 压到 50，所以不能拿"返回条数 < 请求条数"直接判定最后一页，
+// 要先看响应里的总数和 page_size 回声，否则商品多的站点只会拉到第一页。
+func listAllUpstreamProducts(ctx context.Context, adapter upstream.Adapter) ([]upstream.UpstreamProduct, error) {
+	products := make([]upstream.UpstreamProduct, 0)
+	seen := make(map[uint]struct{})
+	for page := 1; page <= maxUpstreamProductPages; page++ {
+		// 每页超时要能覆盖一次限流重试的等待（上游 Retry-After 可达封禁时长），
+		// 30 秒会被 Retry-After 等待吃光、导致整次翻转以 429 失败。
+		pageCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		result, err := adapter.ListProducts(pageCtx, upstream.ListProductsOpts{
+			Page:     page,
+			PageSize: upstreamProductPageSize,
+		})
+		cancel()
+		if err != nil {
+			return nil, fmt.Errorf("fetch upstream products page %d: %w", page, err)
+		}
+		if len(result.Items) == 0 {
+			// 翻页期间上游可能刚好新增/下架商品，导致 total 与实际可翻到的数量不一致，
+			// 末尾出现空页。三个调用方（按分类导入、分类统计、补分类 ID）少拿个别商品
+			// 都没有害处，直接返回已拿到的商品，避免整次导入因个别商品变动而失败。
+			return products, nil
+		}
+		added := 0
+		for _, p := range result.Items {
+			if _, ok := seen[p.ID]; ok {
+				continue
+			}
+			seen[p.ID] = struct{}{}
+			products = append(products, p)
+			added++
+		}
+		// 某一页没有带来任何新商品：上游（或它前面的缓存）在重复返回同一批数据，
+		// 继续翻页也拿不到新内容。直接返回已拿到的商品，避免按客户端限速跑满页数上限。
+		if added == 0 {
+			return products, nil
+		}
+		if result.Total > 0 && len(products) >= result.Total {
+			return products, nil
+		}
+		// 拿不到 total 时才只能靠"最后一页不满"判断；判断基准用响应回声的 page_size。
+		if result.Total <= 0 {
+			effectivePageSize := result.PageSize
+			if effectivePageSize <= 0 {
+				effectivePageSize = upstreamProductPageSize
+			}
+			if len(result.Items) < effectivePageSize {
+				return products, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("upstream products exceed %d pages", maxUpstreamProductPages)
 }

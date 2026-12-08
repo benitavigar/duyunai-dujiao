@@ -50,6 +50,14 @@ export const paymentStatusLabel = (t: TranslateFn, status?: string) => {
   return map[status] || status
 }
 
+// 支付异常码未配置翻译时原样显示，方便排查新增的异常码
+export const paymentExceptionLabel = (t: TranslateFn, code?: string) => {
+  if (!code) return '-'
+  const key = `admin.payments.exceptions.${code}`
+  const translated = t(key)
+  return translated === key ? code : translated
+}
+
 export const paymentStatusClass = (status?: string) => {
   switch (status) {
     case 'success':
@@ -63,6 +71,18 @@ export const paymentStatusClass = (status?: string) => {
     default:
       return 'text-slate-600 border-slate-200 bg-slate-50'
   }
+}
+
+export const rechargeStatusLabel = (t: TranslateFn, status?: string) => {
+  if (status === 'partially_refunded' || status === 'refunded') {
+    return t(`admin.walletRecharges.status.${status}`)
+  }
+  return paymentStatusLabel(t, status)
+}
+
+export const rechargeStatusClass = (status?: string) => {
+  if (status === 'partially_refunded' || status === 'refunded') return orderStatusClass(status)
+  return paymentStatusClass(status)
 }
 
 export const userStatusLabel = (t: TranslateFn, status?: string) => {

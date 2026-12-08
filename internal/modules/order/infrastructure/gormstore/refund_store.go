@@ -3,12 +3,17 @@ package gormstore
 import (
 	"errors"
 	"strings"
+	"time"
 
+	"github.com/dujiao-next/internal/persistence/gormutil"
+	"github.com/dujiao-next/internal/shared/money"
+	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	memberlevelgormstore "github.com/dujiao-next/internal/modules/memberlevel/infrastructure/gormstore"
 	ordercontract "github.com/dujiao-next/internal/modules/order/contract"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
-	"github.com/dujiao-next/internal/persistence/gormutil"
-
-	"gorm.io/gorm"
 )
 
 // Create 创建退款记录
@@ -17,6 +22,11 @@ func (r *Store) CreateRefundRecord(record *orderdomain.OrderRefundRecord) error 
 		return nil
 	}
 	return r.db.Create(record).Error
+}
+
+// ApplyOrderRefund 使用当前退款事务扣回用户累计消费并检查等级回退。
+func (r *Store) ApplyOrderRefund(userID uint, amount decimal.Decimal) error {
+	return memberlevelgormstore.OnOrderRefunded(r.db, userID, amount)
 }
 
 // GetByID 根据 ID 获取退款记录
@@ -32,6 +42,32 @@ func (r *Store) GetRefundRecordByID(id uint) (*orderdomain.OrderRefundRecord, er
 		return nil, err
 	}
 	return &record, nil
+}
+
+func (r *Store) GetRefundRecordByIDForUpdate(id uint) (*orderdomain.OrderRefundRecord, error) {
+	if id == 0 {
+		return nil, nil
+	}
+	var record orderdomain.OrderRefundRecord
+	if err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("deleted_at IS NULL").
+		First(&record, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &record, nil
+}
+
+func (r *Store) UpdateRefundRecordPaymentFee(id uint, refunded bool, amount money.Amount, updatedAt time.Time) error {
+	return r.db.Model(&orderdomain.OrderRefundRecord{}).
+		Where("id = ? AND deleted_at IS NULL", id).
+		Updates(map[string]interface{}{
+			"payment_fee_refunded":        refunded,
+			"payment_fee_refunded_amount": amount,
+			"updated_at":                  updatedAt,
+		}).Error
 }
 
 // ListByOrderIDs 按订单ID列表获取退款记录（按创建时间倒序）

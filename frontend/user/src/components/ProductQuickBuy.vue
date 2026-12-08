@@ -328,7 +328,7 @@
 
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '../stores/app'
@@ -433,13 +433,17 @@ const currentMemberDiscountRate = computed(() => {
 })
 
 const ensureMemberLevels = () => {
+  void userProfileStore.loadMyProductPrices()
   if (userMemberLevelId.value > 0 && userProfileStore.memberLevels.length === 0) {
     void userProfileStore.loadMemberLevels()
   }
 }
 
 const getMemberPriceForSku = (skuId: number, basePrice: any): number | null => {
-  const price = resolveMemberPriceAmount(props.product, skuId, basePrice, userMemberLevelId.value, currentMemberDiscountRate.value)
+  const price = resolveMemberPriceAmount(
+    props.product, skuId, basePrice, userMemberLevelId.value, currentMemberDiscountRate.value,
+    userAuthStore.isAuthenticated ? userProfileStore.myProductPrices : [],
+  )
   return price === null ? null : Number(price)
 }
 
@@ -702,6 +706,23 @@ const handleQuantityInput = (event: Event) => {
 const close = () => {
   emit('update:visible', false)
 }
+
+const onKeydown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape') close()
+}
+
+watch(
+  () => props.visible,
+  (isVisible) => {
+    if (isVisible) document.addEventListener('keydown', onKeydown)
+    else document.removeEventListener('keydown', onKeydown)
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onKeydown)
+})
 
 const handleAddToCart = () => {
   if (!props.product || !canPurchase.value) return

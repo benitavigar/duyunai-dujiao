@@ -6,6 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	mappingdomain "github.com/dujiao-next/internal/modules/catalog/mapping/domain"
@@ -496,6 +499,119 @@ func listProductsHandler(items []upstream.UpstreamProduct, includesInactive bool
 	}
 }
 
+// 按分类批量导入必须复用列表里已拿到的商品数据，不能逐商品再 GetProduct：
+// 上游默认 60 次/分钟，逐个请求会让商品多的站点导入半路被限流。
+func TestBatchImportByCategoryReusesListedProducts(t *testing.T) {
+	var getProductCalls int32
+	svc, _, mapping, cleanup := setupMappingWithUpstreamHandler(t,
+		"file:batch_import_reuses_list?mode=memory&cache=shared",
+		func(w http.ResponseWriter, r *http.Request) {
+			// 列表接口能拿到完整商品，导入不应再走详情接口；这里对详情请求返回 429，
+			// 一旦代码回退到逐商品 GetProduct，测试会因导入失败而失败。
+			if strings.HasPrefix(r.URL.Path, "/api/v1/upstream/products/") {
+				atomic.AddInt32(&getProductCalls, 1)
+				w.WriteHeader(http.StatusTooManyRequests)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error_code": "rate_limited", "error_message": "too many requests"})
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true,
+				"items": []upstream.UpstreamProduct{{
+					ID:              901,
+					Slug:            "batch-listed",
+					Title:           jsonmap.JSON{"zh-CN": "列表商品"},
+					PriceAmount:     "10.00",
+					Currency:        "CNY",
+					FulfillmentType: constants.FulfillmentTypeAuto,
+					IsActive:        true,
+					CategoryID:      1,
+					SKUs: []upstream.UpstreamSKU{
+						{ID: 902, SKUCode: "SKU-B", PriceAmount: "10.00", IsActive: true},
+					},
+				}},
+				"total":     1,
+				"page":      1,
+				"page_size": 200,
+			})
+		},
+	)
+	defer cleanup()
+
+	result, err := svc.BatchImportByCategory(mapping.ConnectionID, 1, false, 1)
+	if err != nil {
+		t.Fatalf("BatchImportByCategory returned error: %v", err)
+	}
+	if result.Total != 1 || result.SuccessCount != 1 {
+		t.Fatalf("expected 1/1 imported, got total=%d success=%d errors=%+v", result.Total, result.SuccessCount, result.Errors)
+	}
+	if calls := atomic.LoadInt32(&getProductCalls); calls != 0 {
+		t.Fatalf("batch import must reuse listed products, got %d GetProduct calls", calls)
+	}
+}
+
+// 按 ID 批量导入选中够多时走整站扫描：列表里有的商品不再逐个 GetProduct，
+// 列表里没有的 ID 回退到 GetProduct，两条路都要导入成功。
+func TestBatchImportByIDsScansListAndFallsBackForMissing(t *testing.T) {
+	const missingID = 2000
+	upstreamItem := func(id uint) upstream.UpstreamProduct {
+		return upstream.UpstreamProduct{
+			ID:              id,
+			Slug:            "scan-" + strconv.Itoa(int(id)),
+			Title:           jsonmap.JSON{"zh-CN": "扫描商品"},
+			PriceAmount:     "10.00",
+			Currency:        "CNY",
+			FulfillmentType: constants.FulfillmentTypeAuto,
+			IsActive:        true,
+			CategoryID:      1,
+			SKUs:            []upstream.UpstreamSKU{{ID: id + 10000, SKUCode: "SKU", PriceAmount: "10.00", IsActive: true}},
+		}
+	}
+	listed := make([]upstream.UpstreamProduct, 0, 60)
+	for id := uint(1001); id <= 1060; id++ {
+		listed = append(listed, upstreamItem(id))
+	}
+
+	var getProductCalls int32
+	svc, _, mapping, cleanup := setupMappingWithUpstreamHandler(t,
+		"file:batch_import_ids_scan?mode=memory&cache=shared",
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if strings.HasPrefix(r.URL.Path, "/api/v1/upstream/products/") {
+				atomic.AddInt32(&getProductCalls, 1)
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "product": upstreamItem(missingID)})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "items": listed, "total": len(listed), "page": 1, "page_size": 200,
+			})
+		},
+	)
+	defer cleanup()
+
+	ids := make([]uint, 0, 50)
+	for id := uint(1001); id <= 1049; id++ {
+		ids = append(ids, id)
+	}
+	ids = append(ids, missingID)
+
+	outcomes, err := svc.BatchImportUpstreamProducts(mapping.ConnectionID, ids, 1, false)
+	if err != nil {
+		t.Fatalf("BatchImportUpstreamProducts returned error: %v", err)
+	}
+	if len(outcomes) != len(ids) {
+		t.Fatalf("expected %d outcomes, got %d", len(ids), len(outcomes))
+	}
+	for _, o := range outcomes {
+		if o.Err != nil || o.Mapping == nil {
+			t.Fatalf("upstream product %d not imported: %v", o.UpstreamProductID, o.Err)
+		}
+	}
+	if calls := atomic.LoadInt32(&getProductCalls); calls != 1 {
+		t.Fatalf("expected GetProduct only for the product missing from the list, got %d calls", calls)
+	}
+}
+
 func TestSyncConnectionStockMarksDeletedWhenFullSyncMissing(t *testing.T) {
 	// 上游 ListProducts 返回空列表 + includes_inactive=true →
 	// 全量模式下 mapping 在列表中 missing 必定意味着上游已软删
@@ -842,5 +958,100 @@ func TestImportUpstreamProductRejectsInactive(t *testing.T) {
 	}
 	if productCount != 0 {
 		t.Fatalf("expected no local product created when import rejected, got %d", productCount)
+	}
+}
+
+func TestImportUpstreamProductPrefersUpstreamSlug(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:import_upstream_slug?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite failed: %v", err)
+	}
+	if err := db.AutoMigrate(
+		&categorydomain.Category{},
+		&productdomain.Product{},
+		&productdomain.ProductSKU{},
+		&siteconnectiondomain.Connection{},
+		&mappingdomain.Mapping{},
+		&mappingdomain.SKUMapping{},
+	); err != nil {
+		t.Fatalf("auto migrate failed: %v", err)
+	}
+	categoryRepo := categorygormstore.NewCategoryStore(db)
+	if err := categoryRepo.Create(&categorydomain.Category{Slug: "c", NameJSON: jsonmap.JSON{"zh-CN": "C"}}); err != nil {
+		t.Fatalf("create category failed: %v", err)
+	}
+	// 已软删除的商品仍占用唯一索引，导入必须避开
+	if err := db.Exec("INSERT INTO products (category_id, slug, title_json, price_amount, deleted_at) VALUES (1, 'taken', '{}', 0, CURRENT_TIMESTAMP)").Error; err != nil {
+		t.Fatalf("seed deleted product failed: %v", err)
+	}
+
+	upstreamSlugs := map[string]string{
+		"/api/v1/upstream/products/1": "telegram-asia-iq964",
+		"/api/v1/upstream/products/2": "taken",
+		"/api/v1/upstream/products/3": "Bad Slug!",
+		"/api/v1/upstream/products/4": "",
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/api/v1/upstream/products/"))
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok": true,
+			"product": upstream.UpstreamProduct{
+				ID:          uint(id),
+				Slug:        upstreamSlugs[r.URL.Path],
+				Title:       jsonmap.JSON{"zh-CN": "P"},
+				PriceAmount: "10.00",
+				IsActive:    true,
+			},
+		})
+	}))
+	defer server.Close()
+
+	connService := siteconnectionapp.NewService(siteconnectiongormstore.New(db), "test-secret-key", t.TempDir())
+	conn, err := connService.Create(siteconnectionapp.CreateInput{
+		Name: "u", BaseURL: server.URL, ApiKey: "k", ApiSecret: "s",
+		Protocol: constants.ConnectionProtocolDujiaoNext,
+	})
+	if err != nil {
+		t.Fatalf("create connection failed: %v", err)
+	}
+	productRepo := productgormstore.NewProductStore(db)
+	svc, err := newTestMappingService(
+		mappinggormstore.NewMappingStore(db),
+		mappinggormstore.NewSKUMappingStore(db),
+		productRepo,
+		productgormstore.NewSKUStore(db),
+		categoryRepo,
+		connService,
+		noopLocalMediaRecorder{},
+	)
+	if err != nil {
+		t.Fatalf("create product mapping service: %v", err)
+	}
+
+	cases := []struct {
+		upstreamID uint
+		want       string
+	}{
+		{1, "telegram-asia-iq964"},
+		{2, "taken-2"},
+		{3, ""}, // 非法 slug → 回退自动生成
+		{4, ""}, // 未提供 slug → 回退自动生成
+	}
+	for _, tc := range cases {
+		mapping, err := svc.ImportUpstreamProduct(conn.ID, tc.upstreamID, 1, "")
+		if err != nil {
+			t.Fatalf("import upstream %d failed: %v", tc.upstreamID, err)
+		}
+		var product productdomain.Product
+		if err := db.First(&product, mapping.LocalProductID).Error; err != nil {
+			t.Fatalf("load product failed: %v", err)
+		}
+		if tc.want != "" && product.Slug != tc.want {
+			t.Fatalf("upstream %d: expected slug %q, got %q", tc.upstreamID, tc.want, product.Slug)
+		}
+		if tc.want == "" && !strings.HasPrefix(product.Slug, "upstream-") {
+			t.Fatalf("upstream %d: expected fallback slug, got %q", tc.upstreamID, product.Slug)
+		}
 	}
 }

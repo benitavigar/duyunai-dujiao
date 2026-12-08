@@ -213,6 +213,7 @@ func (s *PaymentService) GetAvailableChannels(filter AvailablePaymentChannelFilt
 	if err != nil {
 		return nil, err
 	}
+	customerFeeEnabled := s.settingService != nil && s.settingService.GetPaymentFeeConfig().CustomerFeeEnabled
 	available := make([]map[string]interface{}, 0, len(channels))
 	for _, channel := range channels {
 		if !matchesChannelAmount(channel, filter.TargetAmount) ||
@@ -224,9 +225,13 @@ func (s *PaymentService) GetAvailableChannels(filter AvailablePaymentChannelFilt
 		item := map[string]interface{}{
 			"id": channel.ID, "name": channel.Name,
 			"provider_type": channel.ProviderType, "channel_type": channel.ChannelType,
-			"interaction_mode": channel.InteractionMode, "fee_rate": channel.FeeRate,
-			"fixed_fee": channel.FixedFee, "min_amount": channel.MinAmount,
+			"interaction_mode": channel.InteractionMode, "min_amount": channel.MinAmount,
 			"max_amount": channel.MaxAmount, "hide_amount_out_range": channel.HideAmountOutRange,
+		}
+		if customerFeeEnabled {
+			item["fee_policy"] = constants.PaymentFeePolicyCustomerSurcharge
+			item["fee_rate"] = channel.FeeRate
+			item["fixed_fee"] = channel.FixedFee
 		}
 		if channel.Icon != "" {
 			item["icon"] = channel.Icon
@@ -307,6 +312,32 @@ func validateOrderChannelEligibility(channel paymentdomain.PaymentChannel, order
 		return ErrPaymentChannelNotAllowedForProduct
 	}
 	return nil
+}
+
+// FilterOrderEligibleChannels 只保留该订单可用的渠道，规则与创建支付时的资格校验一致。
+func (s *PaymentService) FilterOrderEligibleChannels(channels []paymentdomain.PaymentChannel, order *orderdomain.Order) []paymentdomain.PaymentChannel {
+	filtered := make([]paymentdomain.PaymentChannel, 0, len(channels))
+	for _, channel := range channels {
+		if validateOrderChannelEligibility(channel, order) == nil {
+			filtered = append(filtered, channel)
+		}
+	}
+	return filtered
+}
+
+// FilterWalletEligibleChannels 只保留该用户可用于钱包充值的渠道，规则与创建充值支付时的资格校验一致。
+func (s *PaymentService) FilterWalletEligibleChannels(channels []paymentdomain.PaymentChannel, userID uint) ([]paymentdomain.PaymentChannel, error) {
+	user, err := s.userRepo.GetByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	filtered := make([]paymentdomain.PaymentChannel, 0, len(channels))
+	for _, channel := range channels {
+		if validateWalletChannelEligibility(channel, user) == nil {
+			filtered = append(filtered, channel)
+		}
+	}
+	return filtered, nil
 }
 
 func validateWalletChannelEligibility(channel paymentdomain.PaymentChannel, user *userdomain.User) error {

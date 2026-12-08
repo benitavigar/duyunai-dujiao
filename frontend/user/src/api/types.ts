@@ -117,6 +117,7 @@ export interface WalletRechargeOrderData {
     amount: string
     payable_amount: string
     fee_amount: string
+    refunded_amount: string
     currency: string
     status: string
     remark: string
@@ -160,9 +161,17 @@ export interface GiftCardRedeemResult {
     wallet_delta: string
 }
 
+// 推广员对某个商品生效的返利比例（0 表示不参与返利）
+export interface AffiliateProductRatesData {
+    rate_percent: string
+    skus: Array<{ sku_id: number; rate_percent: string }>
+}
+
 export interface AffiliateDashboardData {
     opened: boolean
     affiliate_code: string
+    // 推广账号状态：disabled 时推广不再产生佣金（旧后端无此字段，视为 active）
+    status?: string
     promotion_path: string
     click_count: number
     valid_order_count: number
@@ -470,6 +479,12 @@ export interface PaymentCreateResult {
     order_paid?: boolean
     wallet_paid_amount?: string
     online_pay_amount?: string
+    payable_amount?: string
+    // currency 是 payable_amount 的实际币种；换汇渠道下与订单币种不同，
+    // 展示 payable_amount 必须搭配这个字段，不能直接套用订单币种。
+    currency?: string
+    fee_amount?: string
+    fee_policy?: string
     payment_id?: number
     order_no?: string
     channel_id?: number

@@ -23,6 +23,9 @@ type MappingRepository interface {
 	GetByConnectionAndUpstreamID(connectionID, upstreamProductID uint) (*mappingdomain.Mapping, error)
 	Create(mapping *mappingdomain.Mapping) error
 	Update(mapping *mappingdomain.Mapping) error
+	// UpdateUpstreamCategoryID 只刷新上游分类 ID 这一列，避免整行写回覆盖
+	// 并发同步刚更新的下架状态 / 同步时间。
+	UpdateUpstreamCategoryID(id uint, upstreamCategoryID uint) error
 	Delete(id uint) error
 	DeleteByLocalProduct(productID uint) error
 	List(filter ListFilter) ([]mappingdomain.Mapping, int64, error)
@@ -47,6 +50,7 @@ type ProductRepository interface {
 	GetByID(id string) (*productdomain.Product, error)
 	Update(item *productdomain.Product) error
 	QuickUpdate(id string, fields map[string]interface{}) error
+	CountBySlug(slug string, excludeID *string) (int64, error)
 }
 
 // SKURepository 是映射上下文所需的最小本地 SKU 端口。

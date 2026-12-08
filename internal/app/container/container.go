@@ -38,11 +38,14 @@ import (
 	giftcardapp "github.com/dujiao-next/internal/modules/giftcard/application"
 	giftcardgormstore "github.com/dujiao-next/internal/modules/giftcard/infrastructure/gormstore"
 	admincontract "github.com/dujiao-next/internal/modules/identity/admin/contract"
+	adminapitokenapp "github.com/dujiao-next/internal/modules/identity/adminapitoken/application"
+	adminapitokencontract "github.com/dujiao-next/internal/modules/identity/adminapitoken/contract"
 	adminauthapp "github.com/dujiao-next/internal/modules/identity/adminauth/application"
 	admintotpapp "github.com/dujiao-next/internal/modules/identity/adminauth/totp/application"
 	emailverificationcontract "github.com/dujiao-next/internal/modules/identity/emailverification/contract"
 	externalidentitycontract "github.com/dujiao-next/internal/modules/identity/externalidentity/contract"
 	googleauthapp "github.com/dujiao-next/internal/modules/identity/googleauth/application"
+	invitecodeapp "github.com/dujiao-next/internal/modules/identity/invitecode/application"
 	telegramauthapp "github.com/dujiao-next/internal/modules/identity/telegramauth/application"
 	usercontract "github.com/dujiao-next/internal/modules/identity/user/contract"
 	userauthapp "github.com/dujiao-next/internal/modules/identity/userauth/application"
@@ -91,6 +94,8 @@ type Container struct {
 
 	// Repositories
 	AdminStore             admincontract.Store
+	AdminAPITokenStore     adminapitokencontract.Store
+	AdminAPITokenService   *adminapitokenapp.Service
 	UserStore              usercontract.Store
 	ExternalIdentityStore  externalidentitycontract.Store
 	EmailVerificationStore emailverificationcontract.Store
@@ -131,6 +136,7 @@ type Container struct {
 	MemberLevelPriceRepo   *memberlevelgormstore.PriceStore
 	MemberLevelUserRepo    memberlevelcontract.UserRepository
 	TrafficRepo            trafficcontract.Store
+	UserProductPriceRepo   *memberlevelgormstore.UserPriceStore
 
 	// Services
 	AuthzService                  *authz.Service
@@ -138,6 +144,7 @@ type Container struct {
 	TOTPService                   *admintotpapp.Service
 	UserTOTPService               *usertotpapp.Service
 	UserAuthService               *userauthapp.Service
+	InviteCodeService             *invitecodeapp.Service
 	TelegramAuthService           *telegramauthapp.Service
 	GoogleAuthService             *googleauthapp.Service
 	EmailSender                   *notificationsmtp.Service

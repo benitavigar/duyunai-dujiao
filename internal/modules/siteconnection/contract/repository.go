@@ -1,6 +1,10 @@
 package contract
 
-import siteconnectiondomain "github.com/dujiao-next/internal/modules/siteconnection/domain"
+import (
+	"context"
+
+	siteconnectiondomain "github.com/dujiao-next/internal/modules/siteconnection/domain"
+)
 
 // ListFilter 是连接列表查询条件。
 type ListFilter struct {
@@ -18,4 +22,10 @@ type Repository interface {
 	Delete(id uint) error
 	List(filter ListFilter) ([]siteconnectiondomain.Connection, int64, error)
 	ListActive() ([]siteconnectiondomain.Connection, error)
+}
+
+type RedemptionStore interface {
+	ReserveRedemption(context.Context, *siteconnectiondomain.SupplierRedemption, string) (bool, error)
+	FindRedemption(context.Context, string, uint) (*siteconnectiondomain.SupplierRedemption, error)
+	FinishRedemption(context.Context, *siteconnectiondomain.SupplierRedemption) error
 }

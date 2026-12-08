@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	"net/http"
 	"strconv"
 	"strings"
@@ -150,9 +151,14 @@ func getRequestID(c *gin.Context) string {
 	return ""
 }
 
-// JWTAuthMiddleware JWT 鉴权中间件
-func JWTAuthMiddleware(secretKey string, adminRepo admincontract.Store) gin.HandlerFunc {
+// JWTAuthMiddleware validates interactive JWTs. Admin routes may explicitly
+// supply a separate authenticator for opaque machine credentials.
+func JWTAuthMiddleware(secretKey string, adminRepo admincontract.Store, machineAuth ...gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if len(machineAuth) > 0 && machineAuth[0] != nil && isAdminAPITokenRequest(c) {
+			machineAuth[0](c)
+			return
+		}
 		if secretKey == "" {
 			msg := i18n.T(i18n.ResolveLocale(c), "error.jwt_secret_missing")
 			response.Unauthorized(c, msg)
@@ -361,6 +367,13 @@ func UserJWTAuthMiddleware(secretKey string, userRepo usercontract.Store) gin.Ha
 			return
 		}
 		if !jwttoken.IsAccessType(claims.Typ) {
+			msg := i18n.T(i18n.ResolveLocale(c), "error.token_invalid")
+			response.Unauthorized(c, msg)
+			c.Abort()
+			return
+		}
+		// 令牌只在签发时所在的站点有效（主站 rid=0）
+		if claims.ResellerID != resellercontract.RequestResellerID(c.Request.Context()) {
 			msg := i18n.T(i18n.ResolveLocale(c), "error.token_invalid")
 			response.Unauthorized(c, msg)
 			c.Abort()

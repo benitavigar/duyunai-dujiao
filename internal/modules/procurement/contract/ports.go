@@ -11,7 +11,9 @@ type Repository interface {
 	GetByLocalOrderID(localOrderID uint) (*procurementdomain.Order, error)
 	GetByLocalOrderNo(localOrderNo string) (*procurementdomain.Order, error)
 	Create(order *procurementdomain.Order) error
-	UpdateStatus(id uint, status string, updates map[string]interface{}) error
+	// UpdateStatus 仅当当前状态仍为 fromStatus 时写入（比较后再写），返回是否写入；
+	// 回调、轮询、提交可能并发处理同一采购单，未写入说明已被其它路径推进。
+	UpdateStatus(id uint, fromStatus, toStatus string, updates map[string]interface{}) (bool, error)
 	List(filter ListFilter) ([]procurementdomain.Order, int64, error)
 	StatsByStatus(filter ListFilter) (map[string]int64, error)
 	ListByConnectionAndTimeRange(connectionID uint, start, end time.Time) ([]procurementdomain.Order, error)
@@ -36,12 +38,14 @@ type ConnectionProvider interface {
 }
 
 type Enqueuer interface {
-	EnqueueSubmit(procurementOrderID uint) error
+	EnqueueSubmit(procurementOrderID uint, delay time.Duration) error
 	EnqueuePoll(procurementOrderID uint, delay time.Duration) error
 }
 
 type OrderLifecycle interface {
-	CreateUpstreamFulfillment(orderID uint, fulfillment *Fulfillment, now time.Time) error
+	// DeliverUpstreamOrder 在同一事务内复核本地订单状态、写入交付记录（fulfillment 可为 nil）
+	// 并把订单置为已交付。订单已全额退款或已取消时返回 false，不做任何写入。
+	DeliverUpstreamOrder(orderID uint, fulfillment *Fulfillment, now time.Time) (delivered bool, err error)
 	SyncParentStatus(parentID uint, now time.Time) (string, error)
 	EnqueueStatusEmail(orderID uint, status string) (skipped bool, err error)
 }

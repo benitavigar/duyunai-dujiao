@@ -5,12 +5,32 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strconv"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/dujiao-next/internal/constants"
+	"github.com/dujiao-next/internal/modules/payment/infrastructure/gateway/provider"
+	"github.com/dujiao-next/internal/platform/database/gormdb"
+	"github.com/dujiao-next/internal/shared/jsonmap"
+	"github.com/dujiao-next/internal/shared/money"
+	"github.com/glebarez/sqlite"
+	"github.com/shopspring/decimal"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+
+	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
+	productgormstore "github.com/dujiao-next/internal/modules/catalog/product/store/gormstore"
+	fulfillmentdomain "github.com/dujiao-next/internal/modules/fulfillment/domain"
+	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
+	userstore "github.com/dujiao-next/internal/modules/identity/user/infrastructure/gormstore"
+	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
+	ordergormstore "github.com/dujiao-next/internal/modules/order/infrastructure/gormstore"
+	paymentcontract "github.com/dujiao-next/internal/modules/payment/contract"
+	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
 	alipayadapter "github.com/dujiao-next/internal/modules/payment/infrastructure/gateway/adapters/alipay"
 	bepusdtadapter "github.com/dujiao-next/internal/modules/payment/infrastructure/gateway/adapters/bepusdt"
 	dujiaopayadapter "github.com/dujiao-next/internal/modules/payment/infrastructure/gateway/adapters/dujiaopay"
@@ -21,35 +41,14 @@ import (
 	stripeadapter "github.com/dujiao-next/internal/modules/payment/infrastructure/gateway/adapters/stripe"
 	tokenpayadapter "github.com/dujiao-next/internal/modules/payment/infrastructure/gateway/adapters/tokenpay"
 	wechatpayadapter "github.com/dujiao-next/internal/modules/payment/infrastructure/gateway/adapters/wechatpay"
-
 	paymentgormstore "github.com/dujiao-next/internal/modules/payment/infrastructure/gormstore"
-
-	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
-
-	fulfillmentdomain "github.com/dujiao-next/internal/modules/fulfillment/domain"
-	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
-	ordergormstore "github.com/dujiao-next/internal/modules/order/infrastructure/gormstore"
-
-	walletdomain "github.com/dujiao-next/internal/modules/wallet/domain"
-
-	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
-	productgormstore "github.com/dujiao-next/internal/modules/catalog/product/store/gormstore"
-
-	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
+	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
+	settingsapp "github.com/dujiao-next/internal/modules/settings/application"
+	settingsstore "github.com/dujiao-next/internal/modules/settings/infrastructure/gormstore"
 	walletapp "github.com/dujiao-next/internal/modules/wallet/application"
 	walletcontract "github.com/dujiao-next/internal/modules/wallet/contract"
+	walletdomain "github.com/dujiao-next/internal/modules/wallet/domain"
 	walletgormstore "github.com/dujiao-next/internal/modules/wallet/infrastructure/gormstore"
-
-	"github.com/dujiao-next/internal/constants"
-	paymentcontract "github.com/dujiao-next/internal/modules/payment/contract"
-	"github.com/dujiao-next/internal/modules/payment/infrastructure/gateway/provider"
-	"github.com/dujiao-next/internal/platform/database/gormdb"
-	"github.com/dujiao-next/internal/shared/jsonmap"
-	"github.com/dujiao-next/internal/shared/money"
-
-	"github.com/glebarez/sqlite"
-	"github.com/shopspring/decimal"
-	"gorm.io/gorm"
 )
 
 func setupPaymentServiceWalletTest(t *testing.T) (*PaymentService, *gorm.DB) {
@@ -71,6 +70,7 @@ func setupPaymentServiceWalletTest(t *testing.T) (*PaymentService, *gorm.DB) {
 		&walletdomain.RechargeOrder{},
 		&paymentdomain.PaymentChannel{},
 		&paymentdomain.Payment{},
+		&settingsstore.SettingRecord{},
 	); err != nil {
 		t.Fatalf("auto migrate failed: %v", err)
 	}
@@ -108,12 +108,180 @@ func setupPaymentServiceWalletTest(t *testing.T) (*PaymentService, *gorm.DB) {
 		PaymentStore:            paymentRepo,
 		ChannelStore:            channelRepo,
 		WalletRepo:              walletRepo,
+		UserStore:               userstore.New(db),
 		WalletService:           walletSvc,
+		SettingService:          settingsapp.NewService(settingsstore.New(db)),
 		ExpireMinutes:           15,
 		PaymentProviderRegistry: reg,
 	})
 
 	return paymentSvc, db
+}
+
+func TestCreateWalletRechargePaymentUsesSiteCurrency(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		provider     string
+		siteCurrency string
+		currency     string
+		wantCurrency string
+		wantError    bool
+	}{
+		{name: "默认使用站点币种", provider: constants.PaymentProviderBepusdt, wantCurrency: "CNY"},
+		{name: "允许相同币种", provider: constants.PaymentProviderBepusdt, currency: "CNY", wantCurrency: "CNY"},
+		{name: "归一化相同币种", provider: constants.PaymentProviderBepusdt, currency: " cny ", wantCurrency: "CNY"},
+		{name: "拒绝美元污染记录", provider: constants.PaymentProviderBepusdt, currency: "USD", wantError: true},
+		{name: "拒绝伪造币种", provider: constants.PaymentProviderBepusdt, currency: "ZZZ", wantError: true},
+		{name: "拒绝日元充值套利", provider: constants.PaymentProviderOfficial, currency: "JPY", wantError: true},
+		{name: "使用配置的站点币种", provider: constants.PaymentProviderOfficial, siteCurrency: "USD", wantCurrency: "USD"},
+		{name: "允许配置的站点币种", provider: constants.PaymentProviderOfficial, siteCurrency: "USD", currency: "usd", wantCurrency: "USD"},
+		{name: "非人民币站点拒绝人民币充值", provider: constants.PaymentProviderOfficial, siteCurrency: "USD", currency: "CNY", wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, db := setupPaymentServiceWalletTest(t)
+			sqlDB, err := db.DB()
+			if err != nil {
+				t.Fatal(err)
+			}
+			sqlDB.SetMaxOpenConns(1)
+			t.Cleanup(func() { _ = sqlDB.Close() })
+			if tc.siteCurrency != "" {
+				if _, err := settingsstore.New(db).Upsert(constants.SettingKeySiteConfig, jsonmap.JSON{constants.SettingFieldSiteCurrency: tc.siteCurrency}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			user := &userdomain.User{Email: "recharge-currency@example.com", PasswordHash: "hash", Status: constants.UserStatusActive}
+			if err := db.Create(user).Error; err != nil {
+				t.Fatal(err)
+			}
+			channel := &paymentdomain.PaymentChannel{
+				Name: "充值币种测试", ProviderType: tc.provider, ChannelType: constants.PaymentProviderBepusdt,
+				InteractionMode: constants.PaymentInteractionRedirect, IsActive: true, ConfigJSON: jsonmap.JSON{},
+			}
+			if tc.provider == constants.PaymentProviderOfficial {
+				channel.ChannelType = constants.PaymentChannelTypeStripe
+			}
+			if err := db.Create(channel).Error; err != nil {
+				t.Fatal(err)
+			}
+			gatewayCalls := 0
+			registerTestGateway(t, svc, channel.ProviderType, channel.ChannelType, emptyProviderRefProvider{onCreate: func(input paymentcontract.GatewayCreateInput) {
+				gatewayCalls++
+				if input.Currency != tc.wantCurrency {
+					t.Fatalf("gateway currency = %q, want %q", input.Currency, tc.wantCurrency)
+				}
+			}})
+			result, err := svc.CreateWalletRechargePayment(CreateWalletRechargePaymentInput{
+				UserID: user.ID, ChannelID: channel.ID, Amount: money.FromDecimal(decimal.NewFromInt(10)), Currency: tc.currency,
+			})
+			if tc.wantError {
+				if !errors.Is(err, ErrPaymentCurrencyMismatch) {
+					t.Fatalf("error = %v, want ErrPaymentCurrencyMismatch", err)
+				}
+				if result != nil || gatewayCalls != 0 {
+					t.Fatalf("rejected recharge reached gateway: result=%+v calls=%d", result, gatewayCalls)
+				}
+				for _, model := range []interface{}{&paymentdomain.Payment{}, &walletdomain.RechargeOrder{}} {
+					var count int64
+					if err := db.Model(model).Count(&count).Error; err != nil || count != 0 {
+						t.Fatalf("rejected recharge persisted %T: count=%d error=%v", model, count, err)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gatewayCalls != 1 || result.Recharge.Currency != tc.wantCurrency || result.Payment.Currency != tc.wantCurrency {
+				t.Fatalf("unexpected recharge currencies: calls=%d recharge=%q payment=%q", gatewayCalls, result.Recharge.Currency, result.Payment.Currency)
+			}
+		})
+	}
+}
+
+func TestWalletRechargeCurrencyCheckedBeforeCredit(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		rechargeCurrency string
+		paymentCurrency  string
+		manual           bool
+		wantError        bool
+	}{
+		{name: "历史美元充值拒绝自动入账", rechargeCurrency: "USD", paymentCurrency: "USD", wantError: true},
+		{name: "历史日元充值拒绝自动入账", rechargeCurrency: "JPY", paymentCurrency: "JPY", wantError: true},
+		{name: "历史美元充值拒绝人工入账", rechargeCurrency: "USD", paymentCurrency: "USD", manual: true, wantError: true},
+		{name: "历史日元充值拒绝人工入账", rechargeCurrency: "JPY", paymentCurrency: "JPY", manual: true, wantError: true},
+		{name: "人民币充值正常入账", rechargeCurrency: "CNY", paymentCurrency: "CNY"},
+		{name: "人民币充值换汇美元支付正常入账", rechargeCurrency: "CNY", paymentCurrency: "USD"},
+		{name: "人民币充值换汇美元支付允许人工确认", rechargeCurrency: "CNY", paymentCurrency: "USD", manual: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, db := setupPaymentServiceWalletTest(t)
+			sqlDB, err := db.DB()
+			if err != nil {
+				t.Fatal(err)
+			}
+			sqlDB.SetMaxOpenConns(1)
+			t.Cleanup(func() { _ = sqlDB.Close() })
+			payment, recharge := createWalletRechargeFixture(t, db, constants.PaymentStatusPending, constants.WalletRechargeStatusPending)
+			payment.Currency = tc.paymentCurrency
+			payment.ProviderType = constants.PaymentProviderOfficial
+			payment.ChannelType = constants.PaymentChannelTypeStripe
+			payment.InteractionMode = constants.PaymentInteractionRedirect
+			if tc.rechargeCurrency == "CNY" && tc.paymentCurrency == "USD" {
+				payment.Amount = money.FromDecimal(decimal.RequireFromString("12.32"))
+				payment.ProviderPayload = jsonmap.JSON{"original_amount": "88.00", "original_currency": "CNY", "exchange_rate": "0.14"}
+			}
+			recharge.Currency = tc.rechargeCurrency
+			if err := db.Save(payment).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Save(recharge).Error; err != nil {
+				t.Fatal(err)
+			}
+			if tc.manual {
+				_, err = svc.ManualConfirmWalletRecharge(ManualConfirmWalletRechargeInput{RechargeID: recharge.ID, PaymentID: payment.ID, AdminID: 1})
+			} else {
+				_, err = svc.HandleCallback(buildWalletRechargeCallbackInput(payment, recharge, constants.PaymentStatusSuccess, payment.ProviderRef))
+			}
+			if !tc.wantError {
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertWalletRechargeSuccessState(t, db, payment.ID, recharge.ID, recharge.UserID, recharge.Amount.Decimal)
+				return
+			}
+			if tc.manual && !errors.Is(err, ErrPaymentCurrencyMismatch) {
+				t.Fatalf("error = %v, want ErrPaymentCurrencyMismatch", err)
+			}
+			if !tc.manual && err != nil {
+				t.Fatalf("mismatched callback must be recorded, got error %v", err)
+			}
+			for _, model := range []interface{}{&walletdomain.Account{}, &walletdomain.Transaction{}} {
+				var count int64
+				if err := db.Model(model).Count(&count).Error; err != nil || count != 0 {
+					t.Fatalf("rejected callback credited %T: count=%d error=%v", model, count, err)
+				}
+			}
+			if err := db.First(payment, payment.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.First(recharge, recharge.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if !tc.manual {
+				// 自动回调：到账照常记录并带异常码，充值单关闭且不入账。
+				if payment.Status != constants.PaymentStatusSuccess || payment.ExceptionCode != constants.PaymentExceptionClosedOrderSucceeded ||
+					payment.PaidAt == nil || recharge.Status != constants.WalletRechargeStatusFailed || recharge.PaidAt != nil {
+					t.Fatalf("mismatched callback not recorded as exception: payment=%+v recharge=%+v", payment, recharge)
+				}
+				return
+			}
+			if payment.Status != constants.PaymentStatusPending || recharge.Status != constants.WalletRechargeStatusPending || payment.PaidAt != nil || recharge.PaidAt != nil {
+				t.Fatalf("rejected callback changed payment or recharge: payment=%+v recharge=%+v", payment, recharge)
+			}
+		})
+	}
 }
 
 func TestCreatePaymentWalletFullAmountCreatesPaymentRecord(t *testing.T) {
@@ -300,6 +468,75 @@ func TestExpireWalletRechargePaymentDoesNotOverrideSuccess(t *testing.T) {
 	}
 }
 
+func TestRefundedWalletRechargeCannotBeReopenedByPaymentUpdates(t *testing.T) {
+	for _, amount := range []int64{40, 88} {
+		t.Run(fmt.Sprintf("refund_%d", amount), func(t *testing.T) {
+			svc, db := setupPaymentServiceWalletTest(t)
+			raw, err := db.DB()
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw.SetMaxOpenConns(1)
+			t.Cleanup(func() { _ = raw.Close() })
+			payment, recharge := createWalletRechargeFixture(t, db, constants.PaymentStatusPending, constants.WalletRechargeStatusPending)
+			if _, err := svc.HandleCallback(buildWalletRechargeCallbackInput(payment, recharge, constants.PaymentStatusSuccess, payment.ProviderRef)); err != nil {
+				t.Fatal(err)
+			}
+			// 构造已退款快照，验证后续支付回调不会覆盖退款状态或重新入账。
+			refundStatus := constants.WalletRechargeStatusPartiallyRefunded
+			if amount == 88 {
+				refundStatus = constants.WalletRechargeStatusRefunded
+			}
+			if err := db.Model(recharge).Updates(map[string]interface{}{"status": refundStatus, "refunded_amount": money.FromDecimal(decimal.NewFromInt(amount))}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Model(&walletdomain.Account{}).Where("user_id = ?", recharge.UserID).Update("balance", money.FromDecimal(decimal.NewFromInt(88-amount))).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, status := range []string{constants.PaymentStatusSuccess, constants.PaymentStatusPending, constants.PaymentStatusFailed, constants.PaymentStatusExpired} {
+				if _, err := svc.HandleCallback(buildWalletRechargeCallbackInput(payment, recharge, status, payment.ProviderRef)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := svc.ManualConfirmWalletRecharge(ManualConfirmWalletRechargeInput{RechargeID: recharge.ID, PaymentID: payment.ID, AdminID: 1}); !errors.Is(err, walletcontract.ErrRechargeStatusInvalid) {
+				t.Fatalf("manual confirmation after refund: %v", err)
+			}
+			if _, err := svc.ExpireWalletRechargePayment(payment.ID); err != nil {
+				t.Fatal(err)
+			}
+			// 模拟网关请求的旧支付快照，失败处理也不能覆盖退款终态。
+			if err := db.Model(payment).Update("status", constants.PaymentStatusPending).Error; err != nil {
+				t.Fatal(err)
+			}
+			svc.failRechargeAttempt(payment.ID)
+			for _, status := range []string{constants.PaymentStatusSuccess, constants.PaymentStatusFailed} {
+				if _, err := svc.HandleCallback(buildWalletRechargeCallbackInput(payment, recharge, status, payment.ProviderRef)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			current, err := svc.walletRepo.GetRechargeOrderByPaymentID(payment.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := constants.WalletRechargeStatusPartiallyRefunded
+			if amount == 88 {
+				want = constants.WalletRechargeStatusRefunded
+			}
+			if current.Status != want || !current.RefundedAmount.Decimal.Equal(decimal.NewFromInt(amount)) {
+				t.Fatalf("refund state overwritten: %+v", current)
+			}
+			account, err := svc.walletSvc.GetAccount(recharge.UserID)
+			if err != nil || !account.Balance.Decimal.Equal(decimal.NewFromInt(88-amount)) {
+				t.Fatalf("refund balance changed: %+v error=%v", account, err)
+			}
+			var credits int64
+			if err := db.Model(&walletdomain.Transaction{}).Where("type = ?", constants.WalletTxnTypeRecharge).Count(&credits).Error; err != nil || credits != 1 {
+				t.Fatalf("recharge credits: %d error=%v", credits, err)
+			}
+		})
+	}
+}
+
 func TestExpireWalletRechargePaymentSkipsOrderPayment(t *testing.T) {
 	svc, db := setupPaymentServiceWalletTest(t)
 	now := time.Now()
@@ -333,7 +570,7 @@ func TestExpireWalletRechargePaymentSkipsOrderPayment(t *testing.T) {
 	}
 }
 
-func TestWalletRechargeCallbackSuccessAfterExpireCreditsOnce(t *testing.T) {
+func TestWalletRechargeLateSuccessWaitsForManualConfirmation(t *testing.T) {
 	svc, db := setupPaymentServiceWalletTest(t)
 	payment, recharge := createWalletRechargeFixture(t, db, constants.PaymentStatusPending, constants.WalletRechargeStatusPending)
 
@@ -349,6 +586,33 @@ func TestWalletRechargeCallbackSuccessAfterExpireCreditsOnce(t *testing.T) {
 		t.Fatalf("payment status want %s got %s", constants.PaymentStatusSuccess, updated.Status)
 	}
 
+	var beforeConfirm walletdomain.RechargeOrder
+	if err := db.First(&beforeConfirm, recharge.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if beforeConfirm.Status == constants.WalletRechargeStatusSuccess {
+		t.Fatal("late callback credited closed recharge")
+	}
+	var credits int64
+	if err := db.Model(&walletdomain.Transaction{}).Where("user_id = ?", recharge.UserID).Count(&credits).Error; err != nil {
+		t.Fatal(err)
+	}
+	if credits != 0 {
+		t.Fatalf("late callback created %d wallet transactions", credits)
+	}
+	if updated.ExceptionCode != constants.PaymentExceptionClosedOrderSucceeded {
+		t.Fatalf("missing exception: %s", updated.ExceptionCode)
+	}
+	paidAt := *updated.PaidAt
+	for i := 0; i < 2; i++ {
+		confirmed, err := svc.ManualConfirmWalletRecharge(ManualConfirmWalletRechargeInput{RechargeID: recharge.ID, PaymentID: payment.ID, AdminID: 1, Remark: "verified"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !confirmed.PaidAt.Equal(paidAt) || confirmed.ExceptionCode != "" {
+			t.Fatal("manual confirmation lost gateway paid time or exception remains")
+		}
+	}
 	assertWalletRechargeSuccessState(t, db, payment.ID, recharge.ID, recharge.UserID, recharge.Amount.Decimal)
 }
 
@@ -547,7 +811,7 @@ func TestWalletRechargeCallbackTerminalStateMatrixDoesNotReopen(t *testing.T) {
 	}
 }
 
-func TestWalletRechargeCallbackSuccessAfterFailedCreditsOnce(t *testing.T) {
+func TestWalletRechargeFailedSuccessWaitsForManualConfirmation(t *testing.T) {
 	svc, db := setupPaymentServiceWalletTest(t)
 	payment, recharge := createWalletRechargeFixture(t, db, constants.PaymentStatusFailed, constants.WalletRechargeStatusFailed)
 
@@ -559,6 +823,33 @@ func TestWalletRechargeCallbackSuccessAfterFailedCreditsOnce(t *testing.T) {
 		t.Fatalf("payment status want %s got %s", constants.PaymentStatusSuccess, updated.Status)
 	}
 
+	var beforeConfirm walletdomain.RechargeOrder
+	if err := db.First(&beforeConfirm, recharge.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if beforeConfirm.Status == constants.WalletRechargeStatusSuccess {
+		t.Fatal("late callback credited closed recharge")
+	}
+	var credits int64
+	if err := db.Model(&walletdomain.Transaction{}).Where("user_id = ?", recharge.UserID).Count(&credits).Error; err != nil {
+		t.Fatal(err)
+	}
+	if credits != 0 {
+		t.Fatalf("late callback created %d wallet transactions", credits)
+	}
+	if updated.ExceptionCode != constants.PaymentExceptionClosedOrderSucceeded {
+		t.Fatalf("missing exception: %s", updated.ExceptionCode)
+	}
+	paidAt := *updated.PaidAt
+	for i := 0; i < 2; i++ {
+		confirmed, err := svc.ManualConfirmWalletRecharge(ManualConfirmWalletRechargeInput{RechargeID: recharge.ID, PaymentID: payment.ID, AdminID: 1, Remark: "verified"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !confirmed.PaidAt.Equal(paidAt) || confirmed.ExceptionCode != "" {
+			t.Fatal("manual confirmation lost gateway paid time or exception remains")
+		}
+	}
 	assertWalletRechargeSuccessState(t, db, payment.ID, recharge.ID, recharge.UserID, recharge.Amount.Decimal)
 
 	reference := fmt.Sprintf("recharge:%d:success", recharge.ID)
@@ -973,4 +1264,617 @@ func assertWalletRechargeSuccessState(t *testing.T, db *gorm.DB, paymentID uint,
 
 func ptrTime(v time.Time) *time.Time {
 	return &v
+}
+
+func createUnderpaidChannel(t *testing.T, db *gorm.DB, svc *PaymentService, name, channelType string) *paymentdomain.PaymentChannel {
+	t.Helper()
+	now := time.Now()
+	channel := &paymentdomain.PaymentChannel{
+		Name: name, ProviderType: constants.PaymentProviderOfficial, ChannelType: channelType,
+		InteractionMode: constants.PaymentInteractionQR,
+		FeeRate:         money.FromDecimal(decimal.Zero), FixedFee: money.FromDecimal(decimal.Zero),
+		ConfigJSON: jsonmap.JSON{}, IsActive: true, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := db.Create(channel).Error; err != nil {
+		t.Fatalf("create payment channel failed: %v", err)
+	}
+	registerTestGateway(t, svc, channel.ProviderType, channel.ChannelType, emptyProviderRefProvider{})
+	return channel
+}
+
+func createUnderpaidOrder(t *testing.T, db *gorm.DB, orderNo string, userID uint, total int64) *orderdomain.Order {
+	t.Helper()
+	now := time.Now()
+	order := &orderdomain.Order{
+		OrderNo: orderNo, UserID: userID, Status: constants.OrderStatusPendingPayment, Currency: "CNY",
+		OriginalAmount: money.FromDecimal(decimal.NewFromInt(total)), TotalAmount: money.FromDecimal(decimal.NewFromInt(total)),
+		DiscountAmount: money.FromDecimal(decimal.Zero), PromotionDiscountAmount: money.FromDecimal(decimal.Zero),
+		WalletPaidAmount: money.FromDecimal(decimal.Zero), OnlinePaidAmount: money.FromDecimal(decimal.NewFromInt(total)),
+		RefundedAmount: money.FromDecimal(decimal.Zero), CreatedAt: now, UpdatedAt: now,
+	}
+	if err := db.Create(order).Error; err != nil {
+		t.Fatalf("create order failed: %v", err)
+	}
+	return order
+}
+
+func walletBalance(t *testing.T, db *gorm.DB, userID uint) string {
+	t.Helper()
+	var account walletdomain.Account
+	if err := db.Where("user_id = ?", userID).First(&account).Error; err != nil {
+		t.Fatalf("load wallet account failed: %v", err)
+	}
+	return account.Balance.StringFixed(2)
+}
+
+// 余额 5 + 渠道 A 在线 10 混合支付后切到渠道 B，余额被退回、在线应付额抬到 15。
+// 此时旧的 A 链接在网关侧仍可支付，只付 10 不得履约整单。
+func TestSupersededPaymentUnderpaidDoesNotFulfillOrder(t *testing.T) {
+	svc, db := setupPaymentServiceWalletTest(t)
+	now := time.Now()
+
+	user := &userdomain.User{
+		Email: "underpaid@example.com", PasswordHash: "hash", Status: constants.UserStatusActive,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := db.Create(user).Error; err != nil {
+		t.Fatalf("create user failed: %v", err)
+	}
+	if err := db.Create(&walletdomain.Account{
+		UserID: user.ID, Balance: money.FromDecimal(decimal.NewFromInt(5)), CreatedAt: now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatalf("create wallet account failed: %v", err)
+	}
+
+	channelA := createUnderpaidChannel(t, db, svc, "Underpaid Gateway A", constants.PaymentChannelTypeWechat)
+	channelB := createUnderpaidChannel(t, db, svc, "Underpaid Gateway B", constants.PaymentChannelTypeAlipay)
+	order := createUnderpaidOrder(t, db, "DJUNDERPAID001", user.ID, 15)
+
+	resultA, err := svc.CreatePayment(CreatePaymentInput{
+		OrderID: order.ID, ChannelID: channelA.ID, UseBalance: true, Context: context.Background(),
+	})
+	if err != nil {
+		t.Fatalf("create payment on channel A failed: %v", err)
+	}
+	if got := resultA.Payment.Amount.StringFixed(2); got != "10.00" {
+		t.Fatalf("channel A payment amount want 10.00 got %s", got)
+	}
+
+	if _, err := svc.CreatePayment(CreatePaymentInput{
+		OrderID: order.ID, ChannelID: channelB.ID, UseBalance: false, Context: context.Background(),
+	}); err != nil {
+		t.Fatalf("switch to channel B failed: %v", err)
+	}
+	if got := walletBalance(t, db, user.ID); got != "5.00" {
+		t.Fatalf("balance want 5.00 after switching to online payment got %s", got)
+	}
+
+	var supersededA paymentdomain.Payment
+	if err := db.First(&supersededA, resultA.Payment.ID).Error; err != nil {
+		t.Fatalf("reload channel A payment failed: %v", err)
+	}
+	if supersededA.SupersededAt == nil {
+		t.Fatalf("channel A payment should be superseded: %+v", supersededA)
+	}
+
+	paid, err := svc.HandleCallback(PaymentCallbackInput{
+		PaymentID: supersededA.ID, OrderNo: order.OrderNo, ChannelID: channelA.ID,
+		Status: constants.PaymentStatusSuccess, Amount: supersededA.Amount, Currency: "CNY", ProviderRef: "underpaid-ref",
+	})
+	if err != nil {
+		t.Fatalf("handle underpaid callback failed: %v", err)
+	}
+	if paid.Status != constants.PaymentStatusSuccess {
+		t.Fatalf("payment status want success got %s", paid.Status)
+	}
+	if paid.ExceptionCode != constants.PaymentExceptionUnderpaidSucceeded {
+		t.Fatalf("exception code want %s got %s", constants.PaymentExceptionUnderpaidSucceeded, paid.ExceptionCode)
+	}
+
+	var reloadedOrder orderdomain.Order
+	if err := db.First(&reloadedOrder, order.ID).Error; err != nil {
+		t.Fatalf("reload order failed: %v", err)
+	}
+	if reloadedOrder.Status != constants.OrderStatusPendingPayment || reloadedOrder.PaidAt != nil {
+		t.Fatalf("underpaid callback must not fulfill the order: %+v", reloadedOrder)
+	}
+
+	// 用户实付的 10 元转入余额，加上退回的 5 元刚好可以补齐这一单。
+	if got := walletBalance(t, db, user.ID); got != "15.00" {
+		t.Fatalf("balance want 15.00 after underpaid credit got %s", got)
+	}
+	var credits []walletdomain.Transaction
+	if err := db.Where("user_id = ? AND type = ?", user.ID, constants.WalletTxnTypeOrderUnderpaidCredit).Find(&credits).Error; err != nil {
+		t.Fatalf("load underpaid credit transactions failed: %v", err)
+	}
+	if len(credits) != 1 || credits[0].Amount.StringFixed(2) != "10.00" {
+		t.Fatalf("underpaid credit transactions unexpected: %+v", credits)
+	}
+
+	// 重复回调不得重复入账。
+	if _, err := svc.HandleCallback(PaymentCallbackInput{
+		PaymentID: supersededA.ID, OrderNo: order.OrderNo, ChannelID: channelA.ID,
+		Status: constants.PaymentStatusSuccess, Amount: supersededA.Amount, Currency: "CNY", ProviderRef: "underpaid-ref",
+	}); err != nil {
+		t.Fatalf("replay underpaid callback failed: %v", err)
+	}
+	if got := walletBalance(t, db, user.ID); got != "15.00" {
+		t.Fatalf("balance want 15.00 after replayed callback got %s", got)
+	}
+
+	// 余额补齐后用户可以正常完成订单。
+	settled, err := svc.CreatePayment(CreatePaymentInput{
+		OrderID: order.ID, UseBalance: true, Context: context.Background(),
+	})
+	if err != nil {
+		t.Fatalf("settle order with wallet balance failed: %v", err)
+	}
+	if !settled.OrderPaid {
+		t.Fatalf("order should be paid by wallet balance: %+v", settled)
+	}
+	if got := walletBalance(t, db, user.ID); got != "0.00" {
+		t.Fatalf("balance want 0.00 after settling the order got %s", got)
+	}
+}
+
+// 游客订单没有钱包账户：同样不得履约，只留异常码等待人工处理。
+func TestUnderpaidGuestOrderIsNotFulfilled(t *testing.T) {
+	svc, db := setupPaymentServiceWalletTest(t)
+	channel := createUnderpaidChannel(t, db, svc, "Guest Underpaid Gateway", constants.PaymentChannelTypeWechat)
+	order := createUnderpaidOrder(t, db, "DJUNDERPAID002", 0, 15)
+
+	now := time.Now()
+	stale := &paymentdomain.Payment{
+		OrderID: order.ID, ChannelID: channel.ID, ProviderType: channel.ProviderType, ChannelType: channel.ChannelType,
+		InteractionMode: channel.InteractionMode, Amount: money.FromDecimal(decimal.NewFromInt(10)),
+		FeeAmount: money.FromDecimal(decimal.Zero), FeePolicy: constants.PaymentFeePolicyNone,
+		Currency: "CNY", Status: constants.PaymentStatusPending, QRCode: "stale-link",
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := db.Create(stale).Error; err != nil {
+		t.Fatalf("create stale payment failed: %v", err)
+	}
+
+	paid, err := svc.HandleCallback(PaymentCallbackInput{
+		PaymentID: stale.ID, OrderNo: order.OrderNo, ChannelID: channel.ID,
+		Status: constants.PaymentStatusSuccess, Amount: stale.Amount, Currency: "CNY", ProviderRef: "guest-underpaid-ref",
+	})
+	if err != nil {
+		t.Fatalf("handle guest underpaid callback failed: %v", err)
+	}
+	if paid.ExceptionCode != constants.PaymentExceptionUnderpaidSucceeded {
+		t.Fatalf("exception code want %s got %s", constants.PaymentExceptionUnderpaidSucceeded, paid.ExceptionCode)
+	}
+
+	var reloadedOrder orderdomain.Order
+	if err := db.First(&reloadedOrder, order.ID).Error; err != nil {
+		t.Fatalf("reload order failed: %v", err)
+	}
+	if reloadedOrder.Status != constants.OrderStatusPendingPayment || reloadedOrder.PaidAt != nil {
+		t.Fatalf("guest underpaid callback must not fulfill the order: %+v", reloadedOrder)
+	}
+}
+
+// 足额支付不受影响：金额守恒校验只拦欠额，不改变正常履约路径。
+func TestFullyPaidCallbackStillFulfillsOrder(t *testing.T) {
+	svc, db := setupPaymentServiceWalletTest(t)
+	channel := createUnderpaidChannel(t, db, svc, "Full Amount Gateway", constants.PaymentChannelTypeWechat)
+	order := createUnderpaidOrder(t, db, "DJUNDERPAID003", 0, 15)
+
+	created, err := svc.CreatePayment(CreatePaymentInput{
+		OrderID: order.ID, ChannelID: channel.ID, Context: context.Background(),
+	})
+	if err != nil {
+		t.Fatalf("create payment failed: %v", err)
+	}
+	paid, err := svc.HandleCallback(PaymentCallbackInput{
+		PaymentID: created.Payment.ID, OrderNo: order.OrderNo, ChannelID: channel.ID,
+		Status: constants.PaymentStatusSuccess, Amount: created.Payment.Amount, Currency: "CNY", ProviderRef: "full-ref",
+	})
+	if err != nil {
+		t.Fatalf("handle full amount callback failed: %v", err)
+	}
+	if paid.ExceptionCode != "" {
+		t.Fatalf("full amount payment should not be flagged, got %s", paid.ExceptionCode)
+	}
+
+	var reloadedOrder orderdomain.Order
+	if err := db.First(&reloadedOrder, order.ID).Error; err != nil {
+		t.Fatalf("reload order failed: %v", err)
+	}
+	if reloadedOrder.Status != constants.OrderStatusPaid || reloadedOrder.PaidAt == nil {
+		t.Fatalf("full amount payment should fulfill the order: %+v", reloadedOrder)
+	}
+}
+
+// 余额分配在"用余额 → 改在线 → 再用余额"之间来回切换时，每一轮都必须真实扣款。
+// 轮次幂等键缺失时第二轮会命中上一轮早已退回的流水，订单被标记为已用余额、钱包却没扣钱。
+func TestWalletBalanceReappliedAfterReleaseDebitsAgain(t *testing.T) {
+	svc, db := setupPaymentServiceWalletTest(t)
+	now := time.Now()
+
+	user := &userdomain.User{
+		Email: "reapply@example.com", PasswordHash: "hash", Status: constants.UserStatusActive,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := db.Create(user).Error; err != nil {
+		t.Fatalf("create user failed: %v", err)
+	}
+	if err := db.Create(&walletdomain.Account{
+		UserID: user.ID, Balance: money.FromDecimal(decimal.NewFromInt(5)), CreatedAt: now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatalf("create wallet account failed: %v", err)
+	}
+
+	channelA := createUnderpaidChannel(t, db, svc, "Reapply Gateway A", constants.PaymentChannelTypeWechat)
+	channelB := createUnderpaidChannel(t, db, svc, "Reapply Gateway B", constants.PaymentChannelTypeAlipay)
+	order := createUnderpaidOrder(t, db, "DJUNDERPAID004", user.ID, 15)
+
+	if _, err := svc.CreatePayment(CreatePaymentInput{
+		OrderID: order.ID, ChannelID: channelA.ID, UseBalance: true, Context: context.Background(),
+	}); err != nil {
+		t.Fatalf("first wallet allocation failed: %v", err)
+	}
+	if got := walletBalance(t, db, user.ID); got != "0.00" {
+		t.Fatalf("balance want 0.00 after first allocation got %s", got)
+	}
+
+	if _, err := svc.CreatePayment(CreatePaymentInput{
+		OrderID: order.ID, ChannelID: channelB.ID, UseBalance: false, Context: context.Background(),
+	}); err != nil {
+		t.Fatalf("switch to online payment failed: %v", err)
+	}
+	if got := walletBalance(t, db, user.ID); got != "5.00" {
+		t.Fatalf("balance want 5.00 after release got %s", got)
+	}
+
+	result, err := svc.CreatePayment(CreatePaymentInput{
+		OrderID: order.ID, ChannelID: channelA.ID, UseBalance: true, Context: context.Background(),
+	})
+	if err != nil {
+		t.Fatalf("second wallet allocation failed: %v", err)
+	}
+	if got := walletBalance(t, db, user.ID); got != "0.00" {
+		t.Fatalf("balance want 0.00 after re-applying the balance got %s", got)
+	}
+	if got := result.WalletPaidAmount.StringFixed(2); got != "5.00" {
+		t.Fatalf("wallet_paid_amount want 5.00 got %s", got)
+	}
+	if got := result.Payment.Amount.StringFixed(2); got != "10.00" {
+		t.Fatalf("online payment amount want 10.00 got %s", got)
+	}
+
+	var reloadedOrder orderdomain.Order
+	if err := db.First(&reloadedOrder, order.ID).Error; err != nil {
+		t.Fatalf("reload order failed: %v", err)
+	}
+	if got := reloadedOrder.WalletPaidAmount.StringFixed(2); got != "5.00" {
+		t.Fatalf("order wallet_paid_amount want 5.00 got %s", got)
+	}
+}
+
+func TestPaymentCoveredOrderAmount(t *testing.T) {
+	tests := []struct {
+		name      string
+		amount    string
+		feeAmount string
+		feePolicy string
+		want      string
+	}{
+		{name: "no fee", amount: "15.00", feeAmount: "0", feePolicy: constants.PaymentFeePolicyNone, want: "15"},
+		{name: "merchant absorbed", amount: "100.00", feeAmount: "3.00", feePolicy: constants.PaymentFeePolicyMerchantAbsorbed, want: "100"},
+		{name: "customer surcharge", amount: "103.00", feeAmount: "3.00", feePolicy: constants.PaymentFeePolicyCustomerSurcharge, want: "100"},
+		{name: "legacy customer surcharge", amount: "103.00", feeAmount: "3.00", feePolicy: constants.PaymentFeePolicyLegacyCustomerSurcharge, want: "100"},
+		{name: "missing policy snapshot with fee", amount: "103.00", feeAmount: "3.00", feePolicy: "", want: "100"},
+		{name: "missing policy snapshot without fee", amount: "100.00", feeAmount: "0", feePolicy: "", want: "100"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			payment := &paymentdomain.Payment{
+				Amount:    money.FromDecimal(decimal.RequireFromString(tt.amount)),
+				FeeAmount: money.FromDecimal(decimal.RequireFromString(tt.feeAmount)),
+				FeePolicy: tt.feePolicy,
+			}
+			if got := paymentCoveredOrderAmount(payment, decimal.Zero); got.String() != tt.want {
+				t.Fatalf("paymentCoveredOrderAmount() = %s, want %s", got.String(), tt.want)
+			}
+		})
+	}
+}
+
+// TestPaymentCoveredOrderAmountWithExchangeRateFullPayment 验证换汇渠道（如 Stripe
+// 配置 target_currency=GBP、exchange_rate=0.11，订单 1 CNY 换算成 0.11 GBP 下单）
+// 足额支付时，按渠道汇率把回调金额折算回订单币种，能正确判定覆盖了订单应付额，
+// 不会拿 GBP 数值直接跟 CNY 总额硬比而误判为金额不足。
+func TestPaymentCoveredOrderAmountWithExchangeRateFullPayment(t *testing.T) {
+	payment := &paymentdomain.Payment{
+		Amount:    money.FromDecimal(decimal.RequireFromString("0.11")),
+		FeeAmount: money.FromDecimal(decimal.Zero),
+		FeePolicy: constants.PaymentFeePolicyNone,
+		Currency:  "GBP",
+		ProviderPayload: jsonmap.JSON{
+			"original_amount":   "1",
+			"original_currency": "CNY",
+			"exchange_rate":     "0.11",
+		},
+	}
+	callbackAmount := decimal.RequireFromString("0.11")
+	got := paymentCoveredOrderAmount(payment, callbackAmount)
+	want := decimal.RequireFromString("1")
+	if !got.Equal(want) {
+		t.Fatalf("paymentCoveredOrderAmount() = %s, want %s", got.String(), want.String())
+	}
+}
+
+// TestStripeExchangeRateFullPaymentFulfillsOrder 验证 Stripe 渠道配置了
+// target_currency=GBP、exchange_rate=0.11（订单 1 CNY 换算成 0.11 GBP 下单），webhook
+// 回调返回 GBP 原值 0.11 时，应按汇率折算回 1 CNY 判定为足额支付，而不是把 0.11 直接
+// 当 CNY 数值比较误判为欠款。
+func TestStripeExchangeRateFullPaymentFulfillsOrder(t *testing.T) {
+	svc, db := setupPaymentServiceWalletTest(t)
+	channel := createUnderpaidChannel(t, db, svc, "Stripe GBP", constants.PaymentChannelTypeStripe)
+	order := createUnderpaidOrder(t, db, "STRIPE_GBP_FULL", 1, 1)
+
+	now := time.Now()
+	payment := &paymentdomain.Payment{
+		OrderID: order.ID, ChannelID: channel.ID, ProviderType: channel.ProviderType, ChannelType: channel.ChannelType,
+		InteractionMode: channel.InteractionMode,
+		Amount:          money.FromDecimal(decimal.RequireFromString("0.11")),
+		FeeAmount:       money.FromDecimal(decimal.Zero), FeePolicy: constants.PaymentFeePolicyNone,
+		Currency: "GBP",
+		Status:   constants.PaymentStatusPending,
+		ProviderPayload: jsonmap.JSON{
+			"original_amount":   "1",
+			"original_currency": "CNY",
+			"exchange_rate":     "0.11",
+		},
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := db.Create(payment).Error; err != nil {
+		t.Fatalf("create payment failed: %v", err)
+	}
+
+	paid, err := svc.HandleCallback(PaymentCallbackInput{
+		PaymentID: payment.ID, OrderNo: order.OrderNo, ChannelID: channel.ID,
+		Status: constants.PaymentStatusSuccess,
+		Amount: money.FromDecimal(decimal.RequireFromString("0.11")), Currency: "GBP",
+		ProviderRef: "stripe-gbp-full-ref",
+	})
+	if err != nil {
+		t.Fatalf("handle stripe gbp full payment callback failed: %v", err)
+	}
+	if paid.ExceptionCode != "" {
+		t.Fatalf("stripe gbp full payment should not be flagged, got exception_code=%s", paid.ExceptionCode)
+	}
+
+	var reloadedOrder orderdomain.Order
+	if err := db.First(&reloadedOrder, order.ID).Error; err != nil {
+		t.Fatalf("reload order failed: %v", err)
+	}
+	if reloadedOrder.Status != constants.OrderStatusPaid || reloadedOrder.PaidAt == nil {
+		t.Fatalf("stripe gbp full payment must fulfill the order, got status=%s paid_at=%v", reloadedOrder.Status, reloadedOrder.PaidAt)
+	}
+}
+
+// TestStripeExchangeRateUnderpaidCallbackRejected 验证 Stripe GBP 换汇场景（订单 1
+// CNY，应收 0.11 GBP，实际回调只有 0.05 GBP）被 validateCallbackPaymentFacts 精确
+// 匹配直接拒绝——法币网关同样不允许少付，回调金额必须精确等于创建时的 payment.Amount。
+func TestStripeExchangeRateUnderpaidCallbackRejected(t *testing.T) {
+	svc, db := setupPaymentServiceWalletTest(t)
+	channel := createUnderpaidChannel(t, db, svc, "Stripe GBP Underpaid", constants.PaymentChannelTypeStripe)
+	order := createUnderpaidOrder(t, db, "STRIPE_GBP_UNDERPAID", 1, 1)
+
+	now := time.Now()
+	payment := &paymentdomain.Payment{
+		OrderID: order.ID, ChannelID: channel.ID, ProviderType: channel.ProviderType, ChannelType: channel.ChannelType,
+		InteractionMode: channel.InteractionMode,
+		Amount:          money.FromDecimal(decimal.RequireFromString("0.11")),
+		FeeAmount:       money.FromDecimal(decimal.Zero), FeePolicy: constants.PaymentFeePolicyNone,
+		Currency: "GBP",
+		Status:   constants.PaymentStatusPending,
+		ProviderPayload: jsonmap.JSON{
+			"original_amount":   "1",
+			"original_currency": "CNY",
+			"exchange_rate":     "0.11",
+		},
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := db.Create(payment).Error; err != nil {
+		t.Fatalf("create payment failed: %v", err)
+	}
+
+	_, err := svc.HandleCallback(PaymentCallbackInput{
+		PaymentID: payment.ID, OrderNo: order.OrderNo, ChannelID: channel.ID,
+		Status: constants.PaymentStatusSuccess,
+		Amount: money.FromDecimal(decimal.RequireFromString("0.05")), Currency: "GBP",
+		ProviderRef: "stripe-gbp-underpaid-ref",
+	})
+	if err != ErrPaymentAmountMismatch {
+		t.Fatalf("stripe gbp underpaid callback should be rejected with ErrPaymentAmountMismatch, got: %v", err)
+	}
+
+	var reloadedOrder orderdomain.Order
+	if err := db.First(&reloadedOrder, order.ID).Error; err != nil {
+		t.Fatalf("reload order failed: %v", err)
+	}
+	if reloadedOrder.Status != constants.OrderStatusPendingPayment || reloadedOrder.PaidAt != nil {
+		t.Fatalf("rejected stripe gbp payment must not fulfill order, got status=%s paid_at=%v", reloadedOrder.Status, reloadedOrder.PaidAt)
+	}
+}
+
+type recordingResellerAccounting struct{ orderIDs []uint }
+
+func (r *recordingResellerAccounting) PostOrderProfit(_ resellercontract.AccountingLedgerStore, order *orderdomain.Order, _ *paymentdomain.Payment) error {
+	r.orderIDs = append(r.orderIDs, order.ID)
+	return nil
+}
+
+// 余额全额支付与在线支付回调一样要入账分销利润，否则分销站余额支付的订单利润丢失。
+func TestCreatePaymentWalletFullAmountPostsResellerProfit(t *testing.T) {
+	svc, db := setupPaymentServiceWalletTest(t)
+	accounting := &recordingResellerAccounting{}
+	svc.resellerAccounting = accounting
+	now := time.Now()
+	user := &userdomain.User{Email: "wallet_reseller@example.com", PasswordHash: "hash", Status: constants.UserStatusActive}
+	if err := db.Create(user).Error; err != nil {
+		t.Fatalf("create user failed: %v", err)
+	}
+	order := &orderdomain.Order{
+		OrderNo:     "DJTESTWALLETRESELLER",
+		UserID:      user.ID,
+		Status:      constants.OrderStatusPendingPayment,
+		Currency:    "CNY",
+		TotalAmount: money.FromDecimal(decimal.NewFromInt(50)),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := db.Create(order).Error; err != nil {
+		t.Fatalf("create order failed: %v", err)
+	}
+	if err := db.Create(&walletdomain.Account{UserID: user.ID, Balance: money.FromDecimal(decimal.NewFromInt(100))}).Error; err != nil {
+		t.Fatalf("create wallet account failed: %v", err)
+	}
+	if _, err := svc.CreatePayment(CreatePaymentInput{OrderID: order.ID, UseBalance: true}); err != nil {
+		t.Fatalf("create payment failed: %v", err)
+	}
+	if len(accounting.orderIDs) != 1 || accounting.orderIDs[0] != order.ID {
+		t.Fatalf("expected reseller profit posted once for order %d, got %v", order.ID, accounting.orderIDs)
+	}
+}
+
+type failingAffiliate struct{}
+
+func (failingAffiliate) HandleOrderPaid(uint) error { return errors.New("db busy") }
+
+type affiliateRetryQueue struct {
+	paymentcontract.Queue
+	retried []uint
+}
+
+func (q *affiliateRetryQueue) Enabled() bool                         { return true }
+func (q *affiliateRetryQueue) EnqueueOrderAutoFulfill(uint) error    { return nil }
+func (q *affiliateRetryQueue) EnqueueStatusEmail(uint, string) error { return nil }
+func (q *affiliateRetryQueue) EnqueueTimeoutCancel(uint, time.Duration) error {
+	return nil
+}
+func (q *affiliateRetryQueue) EnqueueAffiliateOrderPaid(orderID uint) error {
+	q.retried = append(q.retried, orderID)
+	return nil
+}
+
+// 支付已提交后佣金写入失败，必须交给队列重试，而不是只记日志导致佣金永久丢失。
+func TestEnqueueOrderPaidAsyncRetriesFailedAffiliateCommission(t *testing.T) {
+	queue := &affiliateRetryQueue{}
+	svc := &PaymentService{affiliateSvc: failingAffiliate{}, queue: queue}
+	order := &orderdomain.Order{ID: 42, Items: []orderdomain.OrderItem{{FulfillmentType: constants.FulfillmentTypeAuto}}}
+	svc.enqueueOrderPaidAsync(order, nil, zap.NewNop().Sugar())
+	if len(queue.retried) != 1 || queue.retried[0] != 42 {
+		t.Fatalf("expected affiliate retry enqueued for order 42, got %v", queue.retried)
+	}
+}
+
+func TestManualConfirmWalletRechargeCreditsOnce(t *testing.T) {
+	for _, status := range []string{constants.WalletRechargeStatusPending, constants.WalletRechargeStatusExpired, constants.WalletRechargeStatusFailed} {
+		t.Run(status, func(t *testing.T) {
+			svc, db := setupPaymentServiceWalletTest(t)
+			payment, recharge := createWalletRechargeFixture(t, db, status, status)
+			if _, err := svc.ManualConfirmWalletRecharge(ManualConfirmWalletRechargeInput{RechargeID: recharge.ID, PaymentID: payment.ID}); !errors.Is(err, ErrPaymentInvalid) {
+				t.Fatalf("missing admin: %v", err)
+			}
+			for i := 0; i < 2; i++ {
+				if _, err := svc.ManualConfirmWalletRecharge(ManualConfirmWalletRechargeInput{RechargeID: recharge.ID, PaymentID: payment.ID, AdminID: 1, Remark: "verified"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			assertWalletRechargeSuccessState(t, db, payment.ID, recharge.ID, recharge.UserID, recharge.Amount.Decimal)
+		})
+	}
+}
+
+func TestWalletRechargeConcurrentLateCallbacksAndManualConfirmCreditOnce(t *testing.T) {
+	svc, db := setupPaymentServiceWalletTest(t)
+	raw, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = raw.Close() })
+	payment, recharge := createWalletRechargeFixture(t, db, constants.PaymentStatusExpired, constants.WalletRechargeStatusExpired)
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			var err error
+			if i%2 == 0 {
+				_, err = svc.ManualConfirmWalletRecharge(ManualConfirmWalletRechargeInput{RechargeID: recharge.ID, PaymentID: payment.ID, AdminID: 1, Remark: "verified"})
+			} else {
+				_, err = svc.HandleCallback(buildWalletRechargeCallbackInput(payment, recharge, constants.PaymentStatusSuccess, "LATE-SUCCESS"))
+			}
+			if err != nil {
+				errs <- err
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	assertWalletRechargeSuccessState(t, db, payment.ID, recharge.ID, recharge.UserID, recharge.Amount.Decimal)
+	var count int64
+	if err := db.Model(&walletdomain.Transaction{}).Where("reference = ?", fmt.Sprintf("recharge:%d:success", recharge.ID)).Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("wallet credits: %d", count)
+	}
+}
+
+func TestManualConfirmWalletRechargeValidatesPaymentAndRecordsProviderRef(t *testing.T) {
+	for _, existingRef := range []string{"", "GATEWAY-ORDER-123"} {
+		t.Run(existingRef, func(t *testing.T) {
+			svc, db := setupPaymentServiceWalletTest(t)
+			payment, recharge := createWalletRechargeFixture(t, db, constants.PaymentStatusExpired, constants.WalletRechargeStatusExpired)
+			if err := db.Model(payment).Update("provider_ref", existingRef).Error; err != nil {
+				t.Fatal(err)
+			}
+			input := ManualConfirmWalletRechargeInput{RechargeID: recharge.ID, AdminID: 1, ProviderRef: " TX-HASH-001 ", Remark: "verified receipt"}
+			if _, err := svc.ManualConfirmWalletRecharge(input); !errors.Is(err, ErrPaymentInvalid) {
+				t.Fatalf("missing payment: %v", err)
+			}
+			input.PaymentID = payment.ID + 1
+			if _, err := svc.ManualConfirmWalletRecharge(input); !errors.Is(err, ErrPaymentInvalid) {
+				t.Fatalf("other payment: %v", err)
+			}
+			var count int64
+			if err := db.Model(&walletdomain.Transaction{}).Count(&count).Error; err != nil {
+				t.Fatal(err)
+			}
+			if count != 0 {
+				t.Fatal("invalid payment credited wallet")
+			}
+			input.PaymentID = payment.ID
+			if _, err := svc.ManualConfirmWalletRecharge(input); err != nil {
+				t.Fatal(err)
+			}
+			var updated paymentdomain.Payment
+			if err := db.First(&updated, payment.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			wantRef := existingRef
+			if wantRef == "" {
+				wantRef = "TX-HASH-001"
+			}
+			if updated.ProviderRef != wantRef {
+				t.Fatalf("provider ref: %s", updated.ProviderRef)
+			}
+			audit, ok := updated.ProviderPayload["manual_confirm"].(map[string]interface{})
+			if !ok || audit["provider_ref"] != "TX-HASH-001" || audit["remark"] != input.Remark {
+				t.Fatalf("audit: %+v", updated.ProviderPayload)
+			}
+			assertWalletRechargeSuccessState(t, db, payment.ID, recharge.ID, recharge.UserID, recharge.Amount.Decimal)
+		})
+	}
 }

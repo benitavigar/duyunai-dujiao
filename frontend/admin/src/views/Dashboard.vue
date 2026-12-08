@@ -43,6 +43,7 @@ interface DashboardOverview {
     processing_orders: number
     gmv_paid: string
     total_cost: string
+    payment_fee: string
     total_profit: string
     profit_margin: string
     payments_total: number
@@ -116,7 +117,7 @@ interface DashboardRankings {
   top_channels: DashboardChannelRanking[]
 }
 
-const { t, locale } = useI18n()
+const { t, locale, availableLocales } = useI18n()
 
 const rankingSkuLabel = (item: DashboardProductRanking) =>
   formatSkuDisplayLabel({ sku_code: item.sku_code, spec_values: item.sku_spec_values }, locale.value)
@@ -130,6 +131,7 @@ const overview = ref<DashboardOverview | null>(null)
 const trends = ref<DashboardTrends | null>(null)
 const rankings = ref<DashboardRankings | null>(null)
 const inventoryAlerts = ref<AdminDashboardInventoryAlert[]>([])
+const inventoryAlertsDisplayLimit = ref(10)
 
 const filters = reactive({
   range: '7d',
@@ -358,8 +360,24 @@ const inventoryAlertBadgeClass = (item: AdminDashboardInventoryAlert) => {
 }
 
 const skuSpecLabel = (item: AdminDashboardInventoryAlert) => {
-  if (!item.sku_spec_values || Object.keys(item.sku_spec_values).length === 0) return ''
-  return Object.values(item.sku_spec_values).join(' / ')
+  const specs = item.sku_spec_values
+  if (!specs) return ''
+  if (availableLocales.some((language) => language in specs)) {
+    return specs[locale.value]?.trim() ?? ''
+  }
+  return Object.values(specs).join(' / ')
+}
+
+const displayedInventoryAlerts = computed(() => {
+  return inventoryAlerts.value.slice(0, inventoryAlertsDisplayLimit.value)
+})
+
+const hasMoreInventoryAlerts = computed(() => {
+  return inventoryAlerts.value.length > inventoryAlertsDisplayLimit.value
+})
+
+const loadMoreInventoryAlerts = () => {
+  inventoryAlertsDisplayLimit.value += 10
 }
 
 const quickActions = computed(() => [
@@ -467,6 +485,7 @@ onMounted(() => {
         </CardHeader>
         <CardContent>
           <div class="text-2xl font-semibold">{{ formatMoney(overview?.kpi.total_cost, overview?.currency) }}</div>
+          <div class="mt-1 text-xs text-muted-foreground">{{ t('admin.dashboard.kpi.paymentFee') }}: {{ formatMoney(overview?.kpi.payment_fee, overview?.currency) }}</div>
         </CardContent>
       </Card>
 
@@ -756,7 +775,7 @@ onMounted(() => {
           <div v-if="inventoryAlerts.length > 0" class="space-y-2">
             <div class="text-xs font-medium text-muted-foreground mb-1">{{ t('admin.dashboard.inventoryAlerts.title') }}</div>
             <div
-              v-for="(item, idx) in inventoryAlerts"
+              v-for="(item, idx) in displayedInventoryAlerts"
               :key="`inv-${item.product_id}-${item.sku_id || 0}-${idx}`"
               class="rounded-lg border border-border px-3 py-2 text-sm"
             >
@@ -766,7 +785,7 @@ onMounted(() => {
                     {{ getLocalizedText(item.product_title) }}
                   </router-link>
                   <div v-if="skuSpecLabel(item)" class="text-xs text-muted-foreground mt-0.5">
-                    SKU: {{ skuSpecLabel(item) }}
+                    {{ t('admin.dashboard.inventoryAlerts.skuSpec', { spec: skuSpecLabel(item) }) }}
                     <span v-if="item.sku_code" class="ml-1">({{ item.sku_code }})</span>
                   </div>
                 </div>
@@ -778,6 +797,15 @@ onMounted(() => {
                 </div>
               </div>
             </div>
+            <Button
+              v-if="hasMoreInventoryAlerts"
+              variant="outline"
+              size="sm"
+              class="w-full mt-2"
+              @click="loadMoreInventoryAlerts"
+            >
+              {{ t('admin.dashboard.inventoryAlerts.loadMore', { count: inventoryAlerts.length - inventoryAlertsDisplayLimit }) }}
+            </Button>
           </div>
           <div v-if="(!overview || overview.alerts.length === 0) && inventoryAlerts.length === 0" class="text-sm text-muted-foreground">
             {{ t('admin.dashboard.alerts.empty') }}

@@ -98,6 +98,7 @@ type CreateInput struct {
 	Amount      string
 	Currency    string
 	Description string
+	Email       string
 	SuccessURL  string
 	CancelURL   string
 }
@@ -171,9 +172,8 @@ func ValidateConfig(cfg *Config) error {
 	if _, err := url.ParseRequestURI(sanitizeURLForValidation(cfg.CancelURL)); err != nil {
 		return fmt.Errorf("%w: cancel_url is invalid", ErrConfigInvalid)
 	}
-	if len(cfg.PaymentMethodTypes) == 0 {
-		return fmt.Errorf("%w: payment_method_types is empty", ErrConfigInvalid)
-	}
+	// payment_method_types 允许为空：空值表示使用 Stripe Dashboard 动态支付方式（新版 API 推荐做法）。
+	// 非空时各项由 Normalize() 已 trim/lowercase，此处无需再校验单项格式。
 	return nil
 }
 
@@ -222,6 +222,9 @@ func CreatePayment(ctx context.Context, cfg *Config, input CreateInput) (*Create
 	form.Set("line_items[0][price_data][product_data][name]", subject)
 	form.Set("metadata[order_no]", orderNo)
 	form.Set("payment_intent_data[metadata][order_no]", orderNo)
+	if email := strings.TrimSpace(input.Email); email != "" {
+		form.Set("customer_email", email)
+	}
 	for _, pmType := range cfg.PaymentMethodTypes {
 		form.Add("payment_method_types[]", pmType)
 		// Stripe 要求 Web Checkout 场景下 WeChat Pay 必须显式声明 client，否则返回 400。
@@ -440,7 +443,9 @@ func fillWebhookResult(result *WebhookResult, eventType string, objectRaw map[st
 			paidAt := time.Unix(created, 0)
 			result.PaidAt = &paidAt
 		}
-		if status, ok := mapEventTypeStatus(eventType); ok {
+		// checkout.session.completed 对延迟到账支付方式会在 payment_status=unpaid 时触发，
+		// 该事件以 session 自身的 payment_status 为准。
+		if status, ok := mapEventTypeStatus(eventType); ok && strings.ToLower(strings.TrimSpace(eventType)) != stripeEventCheckoutSessionCompleted {
 			result.Status = status
 		} else {
 			result.Status = mapCheckoutSessionStatus(strings.TrimSpace(readString(objectRaw, "payment_status")), strings.TrimSpace(readString(objectRaw, "status")))
@@ -541,23 +546,18 @@ func (c *Config) Normalize() {
 	if c.WebhookToleranceSeconds <= 0 {
 		c.WebhookToleranceSeconds = defaultWebhookToleranceS
 	}
-	if len(c.PaymentMethodTypes) == 0 {
-		c.PaymentMethodTypes = []string{"card"}
-	} else {
-		normalized := make([]string, 0, len(c.PaymentMethodTypes))
-		for _, item := range c.PaymentMethodTypes {
-			trimmed := strings.ToLower(strings.TrimSpace(item))
-			if trimmed == "" {
-				continue
-			}
-			normalized = append(normalized, trimmed)
+	// payment_method_types 为空时保持空列表，表示使用 Stripe Dashboard 动态支付方式（新版 API 推荐）。
+	// 非空时做 trim/lowercase/去重，不再 fallback 到 ["card"]。
+	normalized := make([]string, 0, len(c.PaymentMethodTypes))
+	for _, item := range c.PaymentMethodTypes {
+		trimmed := strings.ToLower(strings.TrimSpace(item))
+		if trimmed == "" {
+			continue
 		}
-		if len(normalized) == 0 {
-			normalized = []string{"card"}
-		}
-		sort.Strings(normalized)
-		c.PaymentMethodTypes = normalized
+		normalized = append(normalized, trimmed)
 	}
+	sort.Strings(normalized)
+	c.PaymentMethodTypes = normalized
 	c.ExchangeRateConfig.NormalizeExchangeRate()
 }
 

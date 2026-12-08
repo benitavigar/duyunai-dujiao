@@ -24,7 +24,8 @@
       "serverError": "伺服器內部錯誤",
       "badGateway": "閘道錯誤",
       "serviceUnavailable": "服務不可用",
-      "networkError": "網路連線失敗"
+      "networkError": "網路連線失敗",
+      "timeout": "請求逾時，請稍後重試"
     }
   },
   "errorBoundary": {
@@ -75,6 +76,33 @@
       "payWechat": "微信"
     }
   },
+  "atelier": {
+    "trustAuto": "7×24h 自動化秒級交付",
+    "autoShort": "自動交付",
+    "manualShort": "人工交付",
+    "buyShort": "選購",
+    "quickSearch": "快速檢索",
+    "heroSubtitle": "直接輸入關鍵詞或選擇分類，快速查看即時庫存與規格報價。",
+    "viewCard": "精密卡片",
+    "viewTable": "規格橫表",
+    "catalogHeading": "全部商品",
+    "receiptTitle": "即時訂單回執",
+    "receiptReady": "可下單",
+    "receiptUnavailable": "暫不可購",
+    "receiptProduct": "商品",
+    "receiptSku": "已選規格",
+    "receiptDelivery": "交付方式",
+    "receiptUnitQty": "單價 × 數量",
+    "receiptSubtotal": "預計小計",
+    "stepSku": "選擇商品規格",
+    "stepQty": "配置購買數量",
+    "stepDetail": "商品詳情與說明",
+    "changelogTag": "UPDATES",
+    "assurance": {
+      "autoDesc": "支付完成後系統自動交付",
+      "manualDesc": "專人核驗快速交付"
+    }
+  },
   "breadcrumb": {
     "label": "麵包屑導航",
     "back": "返回{name}"
@@ -101,7 +129,9 @@
     "contact": "聯絡我們",
     "rights": "保留所有權利",
     "terms": "服務條款",
-    "privacy": "隱私政策"
+    "privacy": "隱私政策",
+    "email": "信箱",
+    "supportUrl": "線上客服"
   },
   "notFoundPage": {
     "title": "頁面不存在",
@@ -125,7 +155,6 @@
     },
     "featured": {
       "title": "精選商品",
-      "description": "探索我們精心挑選的優質數位資產系列。",
       "empty": "暫無商品",
       "viewAll": "查看全部商品"
     },
@@ -140,7 +169,6 @@
     }
   },
   "products": {
-    "subtitle": "瀏覽我們的精選商品",
     "priceAria": "價格 {price}",
     "promotionPriceAria": "促銷價 {price}",
     "originalPriceAria": "原價 {price}",
@@ -195,10 +223,15 @@
     "backToProducts": "返回商品列表",
     "relatedPosts": "相關文章",
     "deliveryReassurance": "付款成功後，兌換碼即時送達訂單頁與郵箱，憑證僅你本人可見。",
+    "deliveryReassuranceManual": "付款成功後由人工為你處理，處理進度與結果會同步到訂單頁與郵箱。",
     "loginToBuy": "登入後購買",
     "addToCart": "加入購物車",
+    "copyAffiliateLink": "複製推廣連結",
+    "copyAffiliateLinkSuccess": "推廣連結已複製",
+    "copyAffiliateLinkFailed": "複製失敗，請手動複製",
+    "affiliateRateHint": "推廣此商品可獲 {rate}% 返利",
+    "affiliateRateNone": "此商品不參與推廣返利",
     "buyNow": "立即購買",
-    "categoryLabel": "分類",
     "fulfillmentLabel": "交付方式",
     "skuTitle": "選擇規格",
     "skuRequired": "請先選擇商品規格再購買",
@@ -313,6 +346,14 @@
       "recentOrdersTitle": "最近訂單",
       "viewAllOrders": "查看全部訂單",
       "emptyOrders": "暫無最近訂單"
+    },
+    "exclusivePrice": {
+      "title": "我的專屬價",
+      "hint": "以下商品為你單獨設定了一口價，下單時若該價格低於原價與會員價，則按此價格結算",
+      "unavailable": "商品已下架或不可用",
+      "total": "共 {n} 筆",
+      "showAll": "查看全部（{n}）",
+      "collapse": "收起"
     },
     "memberLevel": {
       "currentLevel": "當前等級",
@@ -544,6 +585,8 @@
       "rechargeStatus": {
         "pending": "待支付",
         "success": "已到帳",
+        "partially_refunded": "部分退款",
+        "refunded": "已退款",
         "failed": "支付失敗",
         "expired": "支付逾期"
       },
@@ -561,7 +604,8 @@
         "order_refund": "訂單退款",
         "gift_card_redeem": "禮品卡兌換",
         "admin_adjust": "管理員調帳",
-        "admin_refund": "管理員退款"
+        "admin_refund": "管理員退款",
+        "order_underpaid_credit": "訂單收款不足轉入"
       },
       "errors": {
         "loadFailed": "錢包資料載入失敗，請稍後重試",
@@ -583,6 +627,7 @@
       "affiliateCode": "聯盟ID",
       "copyPromotionUrl": "複製推廣連結",
       "copySuccess": "推廣連結已複製",
+      "disabledNotice": "你的推廣資格已被停用：不會產生新的佣金，提現也已暫停。如有疑問請聯繫站點客服。",
       "conversionRate": "轉化率",
       "conversionDetail": "點擊 {clicks} · 有效訂單 {orders}",
       "pendingCommission": "待確認佣金",
@@ -1049,7 +1094,8 @@
         "codeRequired": "請輸入動態碼",
         "recoveryRequired": "請輸入恢復碼",
         "verifyFailed": "驗證失敗，請確認輸入是否正確"
-      }
+      },
+      "inviteOnlyHint": "本站僅限邀請註冊，新用戶（含第三方登入）需填寫邀請碼。"
     },
     "telegramCallback": {
       "processing": "正在處理 Telegram 登入…",
@@ -1086,7 +1132,8 @@
         "registerFailed": "註冊失敗，請檢查輸入",
         "agreementRequired": "請先閱讀並同意隱私政策與服務條款",
         "emailDomainNotAllowed": "目前信箱後綴不允許註冊，請使用：{domains}",
-        "emailDomainUnavailable": "目前未設定允許註冊的信箱後綴，請聯絡管理員"
+        "emailDomainUnavailable": "目前未設定允許註冊的信箱後綴，請聯絡管理員",
+        "inviteCodeRequired": "請輸入邀請碼"
       },
       "registrationDisabled": "註冊功能已關閉"
     },
@@ -1109,6 +1156,16 @@
         "sendCodeFailed": "驗證碼發送失敗",
         "resetFailed": "重設失敗，請檢查輸入"
       }
+    },
+    "invite": {
+      "dialogTitle": "輸入邀請碼",
+      "dialogMessage": "本站目前僅限邀請註冊，首次使用該帳號登入需要填寫邀請碼以建立帳戶。",
+      "codeLabel": "邀請碼",
+      "codePlaceholder": "請輸入邀請碼",
+      "submit": "確認並繼續",
+      "submitting": "驗證中...",
+      "failed": "邀請碼驗證失敗，請重試",
+      "registerHint": "本站僅限邀請註冊，請填寫你收到的邀請碼。"
     }
   },
   "order": {
@@ -1202,6 +1259,7 @@
     "errors": {
       "emptyCart": "購物車為空",
       "missingGuest": "請輸入信箱與訂單密碼",
+      "guestPasswordTooShort": "訂單密碼至少 6 位",
       "loginOrGuest": "請先登入或使用遊客購買",
       "submitFailed": "提交失敗，請稍後重試",
       "manualFormInvalid": "請先完善交付資訊再提交",

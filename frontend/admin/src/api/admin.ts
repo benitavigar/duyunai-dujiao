@@ -111,6 +111,24 @@ export interface AuthzCreateAdminRequest {
   is_super?: boolean
 }
 
+export interface AdminAPIToken {
+  id: number
+  admin_id: number
+  name: string
+  ip_whitelist: string[]
+  expires_at: string
+  last_used_at: string | null
+  revoked_at: string | null
+  created_at: string
+  status: 'active' | 'expired' | 'revoked' | 'invalidated'
+}
+
+export interface CreateAdminAPITokenRequest {
+  name: string
+  expires_at: string
+  ip_whitelist: string[]
+}
+
 export interface AuthzUpdateAdminRequest {
   username?: string
   password?: string
@@ -172,6 +190,8 @@ export interface AdminWalletRechargeUser {
 export interface AdminWalletRecharge {
   id: number
   recharge_no: string
+  client_ip?: string
+  refunded_amount?: string
   user_id: number
   payment_id: number
   channel_id: number
@@ -208,6 +228,17 @@ export interface AdminRefundToWalletPayload {
 export interface AdminManualRefundPayload {
   amount: string
   remark?: string
+  payment_fee_refunded?: boolean
+}
+
+export interface AdminManualConfirmPaymentPayload {
+  payment_id: number
+  provider_ref?: string
+  remark?: string
+}
+
+export interface AdminUpdateRefundPaymentFeePayload {
+  payment_fee_refunded: boolean
 }
 
 export interface AdminBatchCardSecretStatusPayload {
@@ -273,6 +304,21 @@ export interface AdminExportGiftCardsPayload {
   format: 'txt' | 'csv'
 }
 
+export interface AdminGenerateInviteCodesPayload {
+  quantity: number
+  code?: string
+  max_uses: number
+  expires_at?: string
+  note?: string
+}
+
+export interface AdminUpdateInviteCodePayload {
+  max_uses?: number
+  expires_at?: string
+  status?: 'active' | 'disabled'
+  note?: string
+}
+
 export interface AdminAffiliateSetting {
   enabled: boolean
   commission_rate: number
@@ -311,6 +357,10 @@ export const adminAPI = {
   getAuthzMe: () => api.get('/admin/authz/me'),
   listAuthzRoles: () => api.get('/admin/authz/roles', { params: { include_metadata: true } }),
   listAuthzAdmins: () => api.get("/admin/authz/admins"),
+  listAdminAPITokens: (id: number) => api.get(`/admin/authz/admins/${id}/api-tokens`),
+  createAdminAPIToken: (id: number, data: CreateAdminAPITokenRequest) => api.post(`/admin/authz/admins/${id}/api-tokens`, data),
+  revokeAdminAPIToken: (id: number, tokenId: number) => api.delete(`/admin/authz/admins/${id}/api-tokens/${tokenId}`),
+  rotateAdminAPIToken: (id: number, tokenId: number) => api.post(`/admin/authz/admins/${id}/api-tokens/${tokenId}/rotate`),
   createAuthzAdmin: (data: AuthzCreateAdminRequest) => api.post("/admin/authz/admins", data),
   updateAuthzAdmin: (id: number, data: AuthzUpdateAdminRequest) => api.put(`/admin/authz/admins/${id}`, data),
   deleteAuthzAdmin: (id: number) => api.delete(`/admin/authz/admins/${id}`),
@@ -347,6 +397,10 @@ export const adminAPI = {
   deleteProduct: (id: number) => api.delete(`/admin/products/${id}`),
   batchUpdateProductStatus: (ids: number[], isActive: boolean) => api.post('/admin/products/batch-status', { ids, is_active: isActive }),
   batchUpdateProductCategory: (ids: number[], categoryId: number) => api.post('/admin/products/batch-category', { ids, category_id: categoryId }),
+  batchUpdateProductStockDisplay: (ids: number[], stockDisplayMode: string) =>
+    api.post('/admin/products/batch-stock-display', { ids, stock_display_mode: stockDisplayMode }),
+  batchUpdateProductPurchaseType: (ids: number[], purchaseType: string) =>
+    api.post('/admin/products/batch-purchase-type', { ids, purchase_type: purchaseType }),
   batchDeleteProducts: (ids: number[]) => api.post('/admin/products/batch-delete', { ids }),
   getCategories: (params?: Record<string, unknown>) => api.get('/admin/categories', { params }),
   createCategory: (data: Partial<AdminCategory>) => api.post('/admin/categories', data),
@@ -423,6 +477,10 @@ export const adminAPI = {
   getUserWallet: (id: number) => api.get(`/admin/users/${id}/wallet`),
   getUserWalletTransactions: (id: number, params?: Record<string, unknown>) =>
     api.get(`/admin/users/${id}/wallet/transactions`, { params }),
+  getWalletRecharge: (id: number) => api.get(`/admin/wallet/recharges/${id}`),
+  manualConfirmRecharge: (id: number, payload: { payment_id: number; provider_ref?: string; remark?: string }) => api.post(`/admin/wallet/recharges/${id}/manual-confirm-payment`, payload),
+  manualRefundRecharge: (id: number, payload: { amount: string; remark?: string; request_id: string; payment_fee_refunded: boolean }) => api.post(`/admin/wallet/recharges/${id}/manual-refund`, payload),
+
   getWalletRecharges: (params?: Record<string, unknown>) =>
     api.get('/admin/wallet/recharges', { params }),
   adjustUserWallet: (id: number, data: AdminAdjustWalletPayload) =>
@@ -508,8 +566,12 @@ export const adminAPI = {
     api.post(`/admin/orders/${id}/refund-to-wallet`, data),
   manualRefundOrder: (id: number, data: AdminManualRefundPayload) =>
     api.post(`/admin/orders/${id}/manual-refund`, data),
+  manualConfirmOrderPayment: (id: number, data: AdminManualConfirmPaymentPayload) =>
+    api.post(`/admin/orders/${id}/manual-confirm-payment`, data),
   getOrderRefunds: (params?: Record<string, unknown>) => api.get('/admin/order-refunds', { params }),
   getOrderRefund: (id: number) => api.get(`/admin/order-refunds/${id}`),
+  updateOrderRefundPaymentFee: (id: number, data: AdminUpdateRefundPaymentFeePayload) =>
+    api.patch(`/admin/order-refunds/${id}/payment-fee`, data),
   createCoupon: (data: Partial<AdminCoupon>) => api.post('/admin/coupons', data),
   getCoupons: (params?: Record<string, unknown>) => api.get('/admin/coupons', { params }),
   updateCoupon: (id: number, data: Partial<AdminCoupon>) => api.put(`/admin/coupons/${id}`, data),
@@ -523,6 +585,13 @@ export const adminAPI = {
     api.patch('/admin/gift-cards/batch-status', data),
   exportGiftCards: (data: AdminExportGiftCardsPayload) =>
     api.post('/admin/gift-cards/export', data, { blob: true }),
+  generateInviteCodes: (data: AdminGenerateInviteCodesPayload) =>
+    api.post('/admin/invite-codes/generate', data),
+  getInviteCodes: (params?: Record<string, unknown>) => api.get('/admin/invite-codes', { params }),
+  updateInviteCode: (id: number, data: AdminUpdateInviteCodePayload) => api.put(`/admin/invite-codes/${id}`, data),
+  deleteInviteCode: (id: number) => api.delete(`/admin/invite-codes/${id}`),
+  getInviteCodeUsers: (id: number, params?: Record<string, unknown>) =>
+    api.get(`/admin/invite-codes/${id}/users`, { params }),
   createPromotion: (data: Partial<AdminPromotion>) => api.post('/admin/promotions', data),
   getPromotions: (params?: Record<string, unknown>) => api.get('/admin/promotions', { params }),
   updatePromotion: (id: number, data: Partial<AdminPromotion>) => api.put(`/admin/promotions/${id}`, data),
@@ -536,6 +605,10 @@ export const adminAPI = {
   getMemberLevelPrices: (productId: number) => api.get('/admin/member-level-prices', { params: { product_id: productId } }),
   batchUpsertMemberLevelPrices: (data: { prices: Partial<AdminMemberLevelPrice>[] }) => api.post('/admin/member-level-prices/batch', data),
   deleteMemberLevelPrice: (id: number) => api.delete(`/admin/member-level-prices/${id}`),
+  getUserProductPrices: (params: { user_id: number; page?: number; page_size?: number }) => api.get('/admin/member-user-prices', { params }),
+  batchUpsertUserProductPrices: (data: { prices: { user_id: number; product_id: number; sku_id: number; price_amount: number }[] }) =>
+    api.post('/admin/member-user-prices/batch', data),
+  deleteUserProductPrice: (id: number) => api.delete(`/admin/member-user-prices/${id}`),
   setUserMemberLevel: (userId: number, memberLevelId: number) => api.put(`/admin/users/${userId}/member-level`, { member_level_id: memberLevelId }),
   backfillMemberLevels: () => api.post('/admin/member-levels/backfill'),
   createCardSecretBatch: (data: { product_id: number; sku_id?: number; name?: string; secrets: string[]; batch_no?: string; note?: string; deduplicate?: boolean }) => api.post('/admin/card-secrets/batch', data),
@@ -580,6 +653,7 @@ export const adminAPI = {
   batchDeleteProductMappings: (ids: number[]) => api.post('/admin/product-mappings/batch-delete', { ids }),
   getUpstreamProducts: (params?: Record<string, unknown>) => api.get('/admin/upstream-products', { params }),
   getUpstreamCategories: (params: { connection_id: string }) => api.get('/admin/upstream-categories', { params }),
+  getUpstreamCategoryCounts: (params: { connection_id: string }) => api.get('/admin/upstream-category-counts', { params }),
   batchImportByCategory: (data: Record<string, unknown>) => api.post('/admin/product-mappings/batch-import-by-category', data),
   // Procurement Orders
   getProcurementOrders: (params?: Record<string, unknown>) => api.get('/admin/procurement-orders', { params }),

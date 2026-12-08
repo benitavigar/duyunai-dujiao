@@ -3,6 +3,9 @@ package contract
 import (
 	"time"
 
+	"github.com/dujiao-next/internal/shared/money"
+	"github.com/shopspring/decimal"
+
 	affiliatecontract "github.com/dujiao-next/internal/modules/affiliate/contract"
 	cardsecretcontract "github.com/dujiao-next/internal/modules/cardsecret/contract"
 	productcontract "github.com/dujiao-next/internal/modules/catalog/product/contract"
@@ -55,7 +58,10 @@ type Store interface {
 	GetByIDForUpdateWithChildren(id uint) (*orderdomain.Order, error)
 
 	CreateRefundRecord(record *orderdomain.OrderRefundRecord) error
+	ApplyOrderRefund(userID uint, amount decimal.Decimal) error
 	GetRefundRecordByID(id uint) (*orderdomain.OrderRefundRecord, error)
+	GetRefundRecordByIDForUpdate(id uint) (*orderdomain.OrderRefundRecord, error)
+	UpdateRefundRecordPaymentFee(id uint, refunded bool, amount money.Amount, updatedAt time.Time) error
 	ListRefundRecordsByOrderIDs(orderIDs []uint) ([]orderdomain.OrderRefundRecord, error)
 	ListRefundRecordsAdmin(filter RefundRecordListFilter) ([]orderdomain.OrderRefundRecord, int64, error)
 

@@ -22,8 +22,8 @@
       <Button as-child class="mt-2 rounded-full" size="sm"><RouterLink to="/products">{{ t('checkout.emptyAction') }}</RouterLink></Button>
     </div>
 
-    <div v-else class="grid items-start gap-7 lg:grid-cols-[1fr_360px]">
-      <div class="grid gap-[18px]">
+    <div v-else class="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div class="grid min-w-0 gap-[18px]">
         <!-- 商品确认 -->
         <section class="rounded-xl border bg-card p-5">
           <h2 class="mb-3.5 text-lg font-bold">{{ t('checkout.itemsTitle') }}</h2>
@@ -178,7 +178,7 @@
                   <img v-if="channel.icon" :src="getImageUrl(channel.icon)" loading="lazy" class="h-5 w-5 flex-none rounded-[4px] object-contain" />
                   <span class="truncate font-semibold text-foreground">{{ channel.name }}</span>
                 </div>
-                <div class="mt-1.5 grid gap-0.5 text-[11.5px] text-muted-foreground">
+                <div v-if="channel.fee_policy === 'customer_surcharge'" class="mt-1.5 grid gap-0.5 text-[11.5px] text-warning">
                   <div>{{ t('payment.feeLabel') }}：{{ formatChannelFeeRate(channel) }}</div>
                   <div>{{ t('payment.fixedFeeLabel') }}：{{ formatChannelFixedFee(channel) }}</div>
                 </div>

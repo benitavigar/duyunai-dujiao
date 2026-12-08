@@ -157,6 +157,9 @@ func (s *PaymentService) applyProviderPayment(input CreatePaymentInput, order *o
 	}
 	returnURLQuery := buildPaymentReturnQuery(input, order, returnMarker, "")
 
+	// customerEmail 用于渠道预填邮箱（如 Stripe customer_email），来自会员邮箱或游客下单邮箱。
+	customerEmail, _, _ := s.resolveNotificationCustomer(order)
+
 	createInput := paymentcontract.GatewayCreateInput{
 		PaymentID:      payment.ID,
 		OrderID:        order.ID,
@@ -164,6 +167,7 @@ func (s *PaymentService) applyProviderPayment(input CreatePaymentInput, order *o
 		Subject:        buildOrderSubject(order),
 		Amount:         payment.Amount,
 		Currency:       payment.Currency,
+		Email:          strings.TrimSpace(customerEmail),
 		ClientIP:       strings.TrimSpace(input.ClientIP),
 		ChannelType:    channel.ChannelType,
 		Extra:          extra,
@@ -217,10 +221,20 @@ func (s *PaymentService) applyProviderPayment(input CreatePaymentInput, order *o
 	payment.Status = constants.PaymentStatusPending
 	payment.UpdatedAt = time.Now()
 
-	if err := s.paymentRepo.Update(payment); err != nil {
-		return ErrPaymentUpdateFailed
-	}
-	return nil
+	// 网关请求期间该支付可能已被钱包支付替代、回调或过期；只有仍是 initiated 才写回，避免旧快照覆盖新状态。
+	return s.paymentRepo.WithinTransaction(func(tx paymentcontract.Transaction) error {
+		current, err := tx.Payments().GetByIDForUpdate(payment.ID)
+		if err != nil {
+			return ErrPaymentUpdateFailed
+		}
+		if current == nil || current.Status != constants.PaymentStatusInitiated {
+			return ErrPaymentStatusInvalid
+		}
+		if err := tx.Payments().Update(payment); err != nil {
+			return ErrPaymentUpdateFailed
+		}
+		return nil
+	})
 }
 
 // TestChannelSecurity 对已保存的微信支付渠道执行官方非交易安全诊断。

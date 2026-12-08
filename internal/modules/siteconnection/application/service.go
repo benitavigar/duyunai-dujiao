@@ -2,27 +2,62 @@ package application
 
 import (
 	"context"
+	"reflect"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/crypto"
 	"github.com/dujiao-next/internal/logger"
+	"github.com/dujiao-next/internal/modules/siteconnection/application/redemption"
 	siteconnectioncontract "github.com/dujiao-next/internal/modules/siteconnection/contract"
 	siteconnectiondomain "github.com/dujiao-next/internal/modules/siteconnection/domain"
+	"github.com/dujiao-next/internal/shared/jsonmap"
 	"github.com/dujiao-next/internal/upstream"
 
 	"github.com/shopspring/decimal"
 )
 
+// normalizeCategoryMarkups 清洗前端提交的分类加价：键必须是正整数的上游分类 ID，值必须是非负数，
+// 其余条目直接丢弃。结果为空时返回 nil，避免库里留下空对象。
+func normalizeCategoryMarkups(input map[string]float64) jsonmap.JSON {
+	if len(input) == 0 {
+		return nil
+	}
+	result := make(jsonmap.JSON, len(input))
+	for key, percent := range input {
+		id, err := strconv.ParseUint(strings.TrimSpace(key), 10, 64)
+		if err != nil || id == 0 || percent < 0 {
+			continue
+		}
+		result[strconv.FormatUint(id, 10)] = percent
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
+}
+
+// categoryMarkupsEqual 比较两份分类加价是否相同（nil 与空视为相同）。
+func categoryMarkupsEqual(a, b jsonmap.JSON) bool {
+	if len(a) == 0 && len(b) == 0 {
+		return true
+	}
+	return reflect.DeepEqual(a, b)
+}
+
 // MarkupReapplier 在连接定价配置（汇率/加价/取整）变更后，按新配置重算该连接已映射商品的本地售价。
 // 由 Catalog Mapping 应用服务实现，通过 setter 注入以避免与本服务的循环依赖。
 type MarkupReapplier interface {
 	ReapplyMarkup(connectionID uint) (int, error)
+	// ReapplyMarkupLocal 只用本地已知数据重算，不访问上游，供保存请求这种必须快速返回的路径使用。
+	ReapplyMarkupLocal(connectionID uint) (int, error)
 }
 
 // Service 对接连接服务。
 type Service struct {
+	*redemption.Service
 	connRepo        siteconnectioncontract.Repository
 	encryptKey      []byte
 	uploadsDir      string
@@ -31,12 +66,17 @@ type Service struct {
 
 // NewService 创建连接服务。
 func NewService(connRepo siteconnectioncontract.Repository, appSecretKey, uploadsDir string) *Service {
-	return &Service{
+	s := &Service{
 		connRepo:   connRepo,
 		encryptKey: crypto.DeriveKey(appSecretKey),
 		uploadsDir: uploadsDir,
 	}
+	store, _ := connRepo.(siteconnectioncontract.RedemptionStore)
+	s.Service = redemption.NewService(store, s.encryptKey, s.supplierAdapter)
+	return s
 }
+
+type OperatorRedemption = redemption.OperatorRedemption
 
 // SetMarkupReapplier 注入定价重算器（容器装配时调用）。
 func (s *Service) SetMarkupReapplier(r MarkupReapplier) {
@@ -105,6 +145,7 @@ func (s *Service) Create(input CreateInput) (*siteconnectiondomain.Connection, e
 		ExchangeRate:       s.normalizeExchangeRate(input.ExchangeRate),
 		PriceMarkupPercent: decimal.NewFromFloat(input.PriceMarkupPercent),
 		PriceRoundingMode:  roundingMode,
+		CategoryMarkups:    normalizeCategoryMarkups(input.CategoryMarkups),
 		AutoSyncPrice:      input.AutoSyncPrice,
 	}
 	if protocol != constants.ConnectionProtocolDujiaoNext {
@@ -162,6 +203,7 @@ func (s *Service) Update(id uint, input UpdateInput) (*siteconnectiondomain.Conn
 	prevExchangeRate := conn.ExchangeRate
 	prevMarkupPercent := conn.PriceMarkupPercent
 	prevRoundingMode := conn.PriceRoundingMode
+	prevCategoryMarkups := conn.CategoryMarkups
 
 	if strings.TrimSpace(input.Name) != "" {
 		conn.Name = strings.TrimSpace(input.Name)
@@ -199,6 +241,9 @@ func (s *Service) Update(id uint, input UpdateInput) (*siteconnectiondomain.Conn
 		}
 		conn.PriceRoundingMode = mode
 	}
+	if input.CategoryMarkups != nil {
+		conn.CategoryMarkups = normalizeCategoryMarkups(input.CategoryMarkups)
+	}
 	if input.AutoSyncPrice != nil {
 		conn.AutoSyncPrice = *input.AutoSyncPrice
 	}
@@ -216,9 +261,13 @@ func (s *Service) Update(id uint, input UpdateInput) (*siteconnectiondomain.Conn
 	// 仅记录告警，用户仍可通过「重新应用加价」手动补救。
 	priceConfigChanged := !conn.ExchangeRate.Equal(prevExchangeRate) ||
 		!conn.PriceMarkupPercent.Equal(prevMarkupPercent) ||
-		conn.PriceRoundingMode != prevRoundingMode
+		conn.PriceRoundingMode != prevRoundingMode ||
+		!categoryMarkupsEqual(conn.CategoryMarkups, prevCategoryMarkups)
 	if conn.Protocol == constants.ConnectionProtocolDujiaoNext && priceConfigChanged && s.markupReapplier != nil {
-		if _, err := s.markupReapplier.ReapplyMarkup(conn.ID); err != nil {
+		// 保存请求里只能用本地数据重算：完整重算要拉上游全部商品和分类树，
+		// 最长可到 5 分钟，会把保存请求拖到反向代理超时、价格只改一半。
+		// 需要补齐分类 ID 的场景留给「重新应用加价」按钮。
+		if _, err := s.markupReapplier.ReapplyMarkupLocal(conn.ID); err != nil {
 			logger.Warnw("reapply_markup_after_connection_update_failed",
 				"connection_id", conn.ID, "error", err)
 		}
@@ -374,4 +423,43 @@ func (s *Service) normalizeExchangeRate(rate float64) decimal.Decimal {
 		return decimal.NewFromInt(1)
 	}
 	return decimal.NewFromFloat(rate)
+}
+
+func (s *Service) supplierAdapter(id uint) (upstream.Adapter, error) {
+	conn, err := s.connRepo.GetByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if conn == nil {
+		return nil, siteconnectioncontract.ErrNotFound
+	}
+	if conn.Status != constants.ConnectionStatusActive ||
+		(conn.Protocol != constants.ConnectionProtocolHongyunV3 && conn.Protocol != constants.ConnectionProtocolHHYY) {
+		return nil, siteconnectioncontract.ErrInvalid
+	}
+	return s.GetAdapter(conn)
+}
+
+func (s *Service) LookupSupplierOrder(ctx context.Context, id uint, orderNo string) (*upstream.SupplierOrderStatus, error) {
+	adapter, err := s.supplierAdapter(id)
+	if err != nil {
+		return nil, err
+	}
+	reader, ok := adapter.(upstream.SupplierOrderLookup)
+	if !ok {
+		return nil, siteconnectioncontract.ErrInvalid
+	}
+	return reader.LookupOrder(ctx, orderNo)
+}
+
+func (s *Service) CheckSupplierCard(ctx context.Context, id uint, card string) (*upstream.SupplierCardStatus, error) {
+	adapter, err := s.supplierAdapter(id)
+	if err != nil {
+		return nil, err
+	}
+	reader, ok := adapter.(upstream.SupplierCardChecker)
+	if !ok {
+		return nil, siteconnectioncontract.ErrInvalid
+	}
+	return reader.CheckCard(ctx, card)
 }

@@ -8,11 +8,13 @@ import IdCell from '@/components/IdCell.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogScrollContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import {
   orderStatusClass,
   orderStatusLabel,
+  paymentExceptionLabel as paymentExceptionLabelMap,
   paymentStatusClass as paymentStatusClassMap,
   paymentStatusLabel as paymentStatusLabelMap,
 } from '@/utils/status'
@@ -21,8 +23,11 @@ import {
   fulfillmentTypeLabel as fulfillmentTypeLabelMap,
 } from '@/utils/fulfillment'
 import { formatDate, formatMoney, getLocalizedText, hasPositiveAmount } from '@/utils/format'
+import { providerTypeLabel as providerTypeLabelMap, paymentChannelTypeLabel as paymentChannelTypeLabelMap, formatFeeRate } from '@/utils/paymentChannelDisplay'
 import { resolveSkuCodeFromSnapshot, resolveSkuSpecFromSnapshot } from '@/utils/sku'
 import { adminUrl } from '@/utils/adminBase'
+import { confirmAction } from '@/utils/confirm'
+import { buildItemRefundAllocation, calcItemProfit, toNumber } from '@/utils/orderProfit'
 
 const props = defineProps<{
   modelValue: boolean
@@ -58,7 +63,17 @@ const manualRefundSuccess = ref('')
 const manualRefundForm = reactive({
   amount: '',
   reason: '',
+  paymentFeeRefunded: true,
 })
+const manualConfirmSubmitting = ref(false)
+const manualConfirmError = ref('')
+const manualConfirmSuccess = ref('')
+const manualConfirmForm = reactive({
+  providerRef: '',
+  remark: '',
+})
+// 管理员必须明确选择要确认的那一条支付记录，不再默认取最新一条。
+const manualConfirmPaymentId = ref<number | null>(null)
 
 
 const userDetailLink = (userId: number) => adminUrl(`/users/${userId}`)
@@ -74,118 +89,44 @@ const fulfillmentStatusLabel = (status: string) => fulfillmentStatusLabelMap(t, 
 const paymentStatusLabel = (status: string) => paymentStatusLabelMap(t, status)
 const paymentStatusClass = (status: string) => paymentStatusClassMap(status)
 
-const providerTypeLabel = (value?: string) => {
-  const map: Record<string, string> = {
-    official: t('admin.paymentChannels.providerTypes.official'),
-    epay: t('admin.paymentChannels.providerTypes.epay'),
-    bepusdt: t('admin.paymentChannels.providerTypes.bepusdt'),
-    epusdt: t('admin.paymentChannels.providerTypes.epusdt'),
-    tokenpay: t('admin.paymentChannels.providerTypes.tokenpay'),
-    wallet: t('admin.paymentChannels.providerTypes.wallet'),
+const providerTypeLabel = (value?: string) => providerTypeLabelMap(t, value)
+const paymentChannelTypeLabel = (payment: AdminPayment) => paymentChannelTypeLabelMap(t, payment)
+
+// 退款分摊按订单缓存；父订单的分摊同时覆盖其子订单项（按 item.id 查）。
+const refundAllocationCache = new WeakMap<AdminOrder, Map<number, number>>()
+
+const refundAllocationOf = (order: AdminOrder) => {
+  let allocation = refundAllocationCache.get(order)
+  if (!allocation) {
+    allocation = buildItemRefundAllocation(order)
+    refundAllocationCache.set(order, allocation)
   }
-  if (!value) return '-'
-  return map[value] || value
-}
-
-const channelTypeLabel = (value?: string) => {
-  const map: Record<string, string> = {
-    wechat: t('admin.paymentChannels.channelTypes.wechat'),
-    alipay: t('admin.paymentChannels.channelTypes.alipay'),
-    qqpay: t('admin.paymentChannels.channelTypes.qqpay'),
-    paypal: t('admin.paymentChannels.channelTypes.paypal'),
-    stripe: t('admin.paymentChannels.channelTypes.stripe'),
-    usdt: t('admin.paymentChannels.channelTypes.usdt'),
-    'usdt-trc20': t('admin.paymentChannels.channelTypes.usdtTrc20'),
-    'usdc-trc20': t('admin.paymentChannels.channelTypes.usdcTrc20'),
-    trx: t('admin.paymentChannels.channelTypes.trx'),
-    bepusdt: t('admin.paymentChannels.channelTypes.bepusdtCashier'),
-    epusdt: t('admin.paymentChannels.channelTypes.epusdtCashier'),
-    balance: t('admin.paymentChannels.channelTypes.balance'),
-  }
-  if (!value) return '-'
-  return map[value] || value
-}
-
-const paymentChannelTypeLabel = (payment: AdminPayment) => {
-  const value = String(payment.display_channel_type || payment.channel_type || '').trim()
-  return channelTypeLabel(value)
-}
-
-const itemRevenueAmount = (item: AdminOrderItem) => {
-  return parseMoneyValue(item.total_price) - parseMoneyValue(item.coupon_discount_amount)
-}
-
-const itemBaseProfit = (item: AdminOrderItem) => {
-  const cost = parseMoneyValue(item.cost_price) * (item.quantity || 1)
-  return itemRevenueAmount(item) - cost
-}
-
-const refundedAmount = (order: AdminOrder | null) => {
-  if (!order) return 0
-  return Math.max(parseMoneyValue(order.refunded_amount), 0)
-}
-
-const toCents = (amount: number) => Math.round(amount * 100)
-const fromCents = (cents: number) => Number((cents / 100).toFixed(2))
-
-const refundAllocationCache = new WeakMap<AdminOrder, Map<AdminOrderItem, number>>()
-
-const buildRefundAllocation = (order: AdminOrder | null) => {
-  const allocation = new Map<AdminOrderItem, number>()
-  if (!order || !Array.isArray(order.items) || order.items.length === 0) return allocation
-
-  const refundedCents = toCents(refundedAmount(order))
-  if (refundedCents <= 0) return allocation
-
-  const items = order.items
-  const weights = items.map((item) => Math.max(itemRevenueAmount(item), 0))
-  const totalWeight = weights.reduce((sum, value) => sum + value, 0)
-
-  if (totalWeight <= 0) {
-    const base = Math.floor(refundedCents / items.length)
-    let remainder = refundedCents - base * items.length
-    items.forEach((item) => {
-      const extra = remainder > 0 ? 1 : 0
-      if (remainder > 0) remainder -= 1
-      allocation.set(item, fromCents(base + extra))
-    })
-    return allocation
-  }
-
-  let assigned = 0
-  items.forEach((item, index) => {
-    let shareCents = 0
-    if (index === items.length - 1) {
-      shareCents = Math.max(refundedCents - assigned, 0)
-    } else {
-      shareCents = Math.floor((refundedCents * (weights[index] ?? 0)) / totalWeight)
-      assigned += shareCents
-    }
-    allocation.set(item, fromCents(shareCents))
-  })
-
   return allocation
 }
 
 const itemRefundAmount = (order: AdminOrder | null, item: AdminOrderItem) => {
   if (!order) return 0
-  const cached = refundAllocationCache.get(order)
-  if (cached) {
-    return cached.get(item) || 0
-  }
-  const allocation = buildRefundAllocation(order)
-  refundAllocationCache.set(order, allocation)
-  return allocation.get(item) || 0
+  return refundAllocationOf(order).get(item.id) || 0
 }
 
 const itemProfit = (order: AdminOrder | null, item: AdminOrderItem) => {
-  const profit = itemBaseProfit(item) - itemRefundAmount(order, item)
-  return Number(profit.toFixed(2))
+  if (!order) return 0
+  return calcItemProfit(order, item, refundAllocationOf(order), order.refund_reverses_cost === true)
+}
+
+const orderPaymentFee = (order: AdminOrder | null) => {
+  if (!order?.payments?.length) return 0
+  const fee = order.payments.reduce((sum, payment) => {
+    if (payment.status !== 'success' || payment.fee_policy !== 'merchant_absorbed') return sum
+    return sum + Math.max(toNumber(payment.fee_amount), 0)
+  }, 0)
+  return Number(fee.toFixed(2))
 }
 
 const orderProfit = (order: AdminOrder | null) => {
   if (!order?.items?.length) return 0
-  return Number(order.items.reduce((sum, item) => sum + itemProfit(order, item), 0).toFixed(2))
+  const itemTotal = order.items.reduce((sum, item) => sum + itemProfit(order, item), 0)
+  return Number((itemTotal - orderPaymentFee(order)).toFixed(2))
 }
 
 const hasWalletPayment = (order: AdminOrder) => hasPositiveAmount(order?.wallet_paid_amount)
@@ -410,13 +351,6 @@ const handleDownloadFulfillment = async (orderId: number, orderNo: string) => {
   }
 }
 
-const parseMoneyValue = (value?: string | number) => {
-  if (value === null || value === undefined || value === '') return 0
-  const parsed = Number(value)
-  if (Number.isNaN(parsed)) return 0
-  return parsed
-}
-
 const isPaidOrder = (order: AdminOrder | null) => {
   if (!order) return false
   return Boolean(order.paid_at)
@@ -447,8 +381,8 @@ const isOrderRefundWindowExpired = (order: AdminOrder | null) => {
 const refundableAmountValue = (order: AdminOrder | null) => {
   if (!order) return 0
   if (!isPaidOrder(order)) return 0
-  const total = parseMoneyValue(order.total_amount)
-  const refunded = parseMoneyValue(order.refunded_amount)
+  const total = toNumber(order.total_amount)
+  const refunded = toNumber(order.refunded_amount)
   const value = total - refunded
   if (!Number.isFinite(value)) return 0
   return Number(Math.max(value, 0).toFixed(2))
@@ -497,34 +431,65 @@ const resetRefundForm = () => {
 const resetManualRefundForm = () => {
   manualRefundForm.amount = ''
   manualRefundForm.reason = ''
+  manualRefundForm.paymentFeeRefunded = true
   manualRefundError.value = ''
   manualRefundSuccess.value = ''
 }
 
-const formatFeeRate = (channel: AdminPayment | { fee_rate: number | string; fixed_fee?: number | string }) => {
-  const feeRate = channel.fee_rate
-  const fixedFee = channel.fixed_fee
+const resetManualConfirmForm = () => {
+  manualConfirmForm.providerRef = ''
+  manualConfirmForm.remark = ''
+  manualConfirmPaymentId.value = null
+  manualConfirmError.value = ''
+  manualConfirmSuccess.value = ''
+}
 
-  let display = '-'
-  if (feeRate !== undefined && feeRate !== null && feeRate !== '') {
-    const rateParsed = Number(feeRate)
-    if (!Number.isNaN(rateParsed)) {
-      display = `${rateParsed.toFixed(2)}%`
-    }
+const paymentExceptionLabel = (code?: string) => paymentExceptionLabelMap(t, code)
+
+// 欠付款项已转入用户余额，不能再拿来确认履约（后端同样会拒绝）。
+const isManualConfirmSelectable = (payment: AdminPayment) =>
+  payment.exception_code !== 'underpaid_payment_succeeded'
+
+// 仅未支付的父订单（待支付，或已被超时取消）才允许人工确认支付。
+const canManualConfirmPayment = (order: AdminOrder | null) => {
+  if (!order || order.parent_id) return false
+  if (order.paid_at) return false
+  return order.status === 'pending_payment' || order.status === 'canceled'
+}
+
+const submitManualConfirm = async () => {
+  if (!selectedOrder.value || !canManualConfirmPayment(selectedOrder.value)) return
+  manualConfirmError.value = ''
+  manualConfirmSuccess.value = ''
+  if (!manualConfirmPaymentId.value) {
+    manualConfirmError.value = t('admin.orders.manualConfirmSelectRequired')
+    return
   }
+  const confirmed = await confirmAction({
+    title: t('admin.orders.manualConfirmTitle'),
+    description: t('admin.orders.manualConfirmPrompt'),
+    variant: 'destructive',
+  })
+  if (!confirmed) return
 
-  if (fixedFee !== undefined && fixedFee !== null && fixedFee !== '') {
-    const fixedParsed = Number(fixedFee)
-    if (!Number.isNaN(fixedParsed) && fixedParsed > 0) {
-      if (display === '-') {
-        display = fixedParsed.toFixed(2)
-      } else {
-        display += ` + ${fixedParsed.toFixed(2)}`
-      }
-    }
+  manualConfirmSubmitting.value = true
+  try {
+    await adminAPI.manualConfirmOrderPayment(Number(selectedOrder.value.id), {
+      payment_id: manualConfirmPaymentId.value,
+      provider_ref: manualConfirmForm.providerRef.trim() || undefined,
+      remark: manualConfirmForm.remark.trim() || undefined,
+    })
+    manualConfirmSuccess.value = t('admin.orders.manualConfirmSuccess')
+    manualConfirmForm.providerRef = ''
+    manualConfirmForm.remark = ''
+    manualConfirmPaymentId.value = null
+    await fetchOrderDetail(Number(selectedOrder.value.id))
+    emit('refresh')
+  } catch (err: any) {
+    manualConfirmError.value = err?.message || t('admin.orders.manualConfirmFailed')
+  } finally {
+    manualConfirmSubmitting.value = false
   }
-
-  return display
 }
 
 const fetchOrderDetail = async (orderId: number) => {
@@ -613,10 +578,12 @@ const submitManualRefund = async () => {
     await adminAPI.manualRefundOrder(Number(selectedOrder.value.id), {
       amount,
       remark: manualRefundForm.reason.trim() || undefined,
+      payment_fee_refunded: manualRefundForm.paymentFeeRefunded,
     })
     manualRefundSuccess.value = t('admin.orders.manualRefundSuccess')
     manualRefundForm.amount = ''
     manualRefundForm.reason = ''
+    manualRefundForm.paymentFeeRefunded = true
     await fetchOrderDetail(Number(selectedOrder.value.id))
     emit('refresh')
   } catch (err: any) {
@@ -633,6 +600,7 @@ const handleClose = () => {
   refundTab.value = 'wallet'
   resetRefundForm()
   resetManualRefundForm()
+  resetManualConfirmForm()
 }
 
 const handleOpenFulfillment = (order: AdminOrder, parentId?: number) => {
@@ -648,6 +616,7 @@ watch(
       refundTab.value = defaultRefundTab(newOrder)
       resetRefundForm()
       resetManualRefundForm()
+      resetManualConfirmForm()
       fetchOrderDetail(newOrder.id)
     }
   }
@@ -660,6 +629,7 @@ watch(
       refundTab.value = defaultRefundTab(props.order)
       resetRefundForm()
       resetManualRefundForm()
+      resetManualConfirmForm()
       fetchOrderDetail(props.order.id)
     }
     if (!open) {
@@ -912,6 +882,9 @@ watch(
               <div v-if="hasPositiveAmount(selectedOrder.refunded_amount)" class="rounded-lg border border-blue-200 bg-blue-50/60 px-4 py-2 text-sm font-semibold text-blue-700">
                 {{ t('admin.orders.itemRefund') }}：{{ formatMoney(selectedOrder.refunded_amount, selectedOrder.currency) }}
               </div>
+              <div v-if="hasPositiveAmount(orderPaymentFee(selectedOrder))" class="rounded-lg border border-amber-200 bg-amber-50/60 px-4 py-2 text-sm font-semibold text-amber-700">
+                {{ t('admin.payments.table.feeAmount') }}：{{ formatMoney(orderPaymentFee(selectedOrder).toFixed(2), selectedOrder.currency) }}
+              </div>
               <div class="rounded-lg border border-emerald-200 bg-emerald-50/50 px-4 py-2 text-sm font-semibold text-emerald-700">
                 {{ t('admin.orders.orderProfit') }}：{{ formatMoney(orderProfit(selectedOrder).toFixed(2), selectedOrder.currency) }}
               </div>
@@ -985,11 +958,11 @@ watch(
                         <div class="font-medium text-foreground">
                           {{ t('orderDetail.itemPaidAmountLabel') }}：{{ formatItemPaidAmount(item, selectedOrder.currency) }}
                         </div>
-                        <div v-if="hasPositiveAmount(itemRefundAmount(child, item))" class="text-blue-700">
-                          {{ t('admin.orders.itemRefund') }}：{{ formatMoney(itemRefundAmount(child, item).toFixed(2), selectedOrder.currency) }}
+                        <div v-if="hasPositiveAmount(itemRefundAmount(selectedOrder, item))" class="text-blue-700">
+                          {{ t('admin.orders.itemRefund') }}：{{ formatMoney(itemRefundAmount(selectedOrder, item).toFixed(2), selectedOrder.currency) }}
                         </div>
                         <div class="font-medium text-emerald-700">
-                          {{ t('admin.orders.itemProfit') }}：{{ formatMoney(itemProfit(child, item).toFixed(2), selectedOrder.currency) }}
+                          {{ t('admin.orders.itemProfit') }}：{{ formatMoney(itemProfit(selectedOrder, item).toFixed(2), selectedOrder.currency) }}
                         </div>
                       </div>
                     </div>
@@ -1143,6 +1116,88 @@ watch(
             <div v-else class="text-xs text-muted-foreground">{{ t('admin.payments.empty') }}</div>
           </div>
 
+          <div
+            v-if="canManualConfirmPayment(selectedOrder)"
+            class="rounded-xl border border-warning/40 bg-warning/5 p-4"
+          >
+            <h3 class="mb-2 text-sm font-semibold text-foreground">{{ t('admin.orders.manualConfirmTitle') }}</h3>
+            <p class="mb-3 text-xs text-muted-foreground">{{ t('admin.orders.manualConfirmHint') }}</p>
+            <div class="mb-3">
+              <div class="mb-2 text-xs font-medium text-foreground">{{ t('admin.orders.manualConfirmSelectPayment') }}</div>
+              <div v-if="selectedOrder.payments && selectedOrder.payments.length" class="space-y-2" role="radiogroup">
+                <label
+                  v-for="payment in selectedOrder.payments"
+                  :key="payment.id"
+                  class="flex items-start gap-3 rounded-lg border p-3 text-xs"
+                  :class="[
+                    manualConfirmPaymentId === payment.id ? 'border-primary bg-primary/5' : 'border-border',
+                    isManualConfirmSelectable(payment) ? 'cursor-pointer' : 'cursor-not-allowed opacity-60',
+                  ]"
+                >
+                  <input
+                    v-model="manualConfirmPaymentId"
+                    type="radio"
+                    class="mt-0.5"
+                    name="manual-confirm-payment"
+                    :value="payment.id"
+                    :disabled="!isManualConfirmSelectable(payment) || manualConfirmSubmitting"
+                  />
+                  <div class="min-w-0 flex-1 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-mono text-foreground">#{{ payment.id }}</span>
+                      <span class="text-foreground">{{ payment.channel_name || '-' }}</span>
+                      <span class="inline-flex rounded-full border px-2 py-0.5" :class="paymentStatusClass(payment.status)">
+                        {{ paymentStatusLabel(payment.status) }}
+                      </span>
+                      <span class="font-mono text-foreground">{{ formatMoney(payment.amount, payment.currency) }}</span>
+                    </div>
+                    <div v-if="payment.exception_code" class="text-warning">
+                      {{ paymentExceptionLabel(payment.exception_code) }}
+                    </div>
+                    <div v-if="!isManualConfirmSelectable(payment)" class="text-muted-foreground">
+                      {{ t('admin.orders.manualConfirmUnderpaidDisabled') }}
+                    </div>
+                  </div>
+                </label>
+              </div>
+              <div v-else class="text-xs text-muted-foreground">{{ t('admin.orders.manualConfirmNoPayments') }}</div>
+            </div>
+            <form
+              class="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+              @submit.prevent="submitManualConfirm"
+            >
+              <Input
+                class="min-w-0"
+                v-model="manualConfirmForm.providerRef"
+                maxlength="255"
+                :placeholder="t('admin.orders.manualConfirmProviderRefPlaceholder')"
+                :disabled="manualConfirmSubmitting"
+              />
+              <Input
+                class="min-w-0"
+                v-model="manualConfirmForm.remark"
+                maxlength="500"
+                :placeholder="t('admin.orders.manualConfirmRemarkPlaceholder')"
+                :disabled="manualConfirmSubmitting"
+              />
+              <Button class="w-full md:w-auto" type="submit" :disabled="manualConfirmSubmitting || !manualConfirmPaymentId">
+                {{ manualConfirmSubmitting ? t('admin.orders.manualConfirmSubmitting') : t('admin.orders.manualConfirmSubmit') }}
+              </Button>
+            </form>
+            <div
+              v-if="manualConfirmError"
+              class="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              {{ manualConfirmError }}
+            </div>
+            <div
+              v-if="manualConfirmSuccess"
+              class="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700"
+            >
+              {{ manualConfirmSuccess }}
+            </div>
+          </div>
+
           <div v-if="shouldShowRefundCard(selectedOrder)" class="rounded-xl border border-border bg-muted/20 p-4">
             <h3 class="text-sm font-semibold text-foreground mb-3">{{ t('admin.orders.refundCardTitle') }}</h3>
             <div class="mb-3 text-xs text-muted-foreground">
@@ -1195,28 +1250,41 @@ watch(
             </form>
             <form
               v-else
-              class="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
+              class="space-y-3"
               @submit.prevent="submitManualRefund"
             >
-              <Input
-                class="min-w-0"
-                v-model="manualRefundForm.amount"
-                :placeholder="t('admin.orders.refundAmountPlaceholder')"
-                :disabled="manualRefundSubmitting || !canManualRefund(selectedOrder)"
-              />
-              <Input
-                class="min-w-0"
-                v-model="manualRefundForm.reason"
-                :placeholder="t('admin.orders.manualRefundReasonPlaceholder')"
-                :disabled="manualRefundSubmitting || !canManualRefund(selectedOrder)"
-              />
-              <Button
-                class="w-full md:w-auto"
-                type="submit"
-                :disabled="manualRefundSubmitting || !canManualRefund(selectedOrder)"
-              >
-                {{ manualRefundSubmitting ? t('admin.orders.refunding') : t('admin.orders.manualRefundSubmit') }}
-              </Button>
+              <div class="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
+                <Input
+                  class="min-w-0"
+                  v-model="manualRefundForm.amount"
+                  :placeholder="t('admin.orders.refundAmountPlaceholder')"
+                  :disabled="manualRefundSubmitting || !canManualRefund(selectedOrder)"
+                />
+                <Input
+                  class="min-w-0"
+                  v-model="manualRefundForm.reason"
+                  :placeholder="t('admin.orders.manualRefundReasonPlaceholder')"
+                  :disabled="manualRefundSubmitting || !canManualRefund(selectedOrder)"
+                />
+                <Button
+                  class="w-full md:w-auto"
+                  type="submit"
+                  :disabled="manualRefundSubmitting || !canManualRefund(selectedOrder)"
+                >
+                  {{ manualRefundSubmitting ? t('admin.orders.refunding') : t('admin.orders.manualRefundSubmit') }}
+                </Button>
+              </div>
+              <label class="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-background px-3 py-2">
+                <Checkbox
+                  v-model="manualRefundForm.paymentFeeRefunded"
+                  class="mt-0.5"
+                  :disabled="manualRefundSubmitting || !canManualRefund(selectedOrder)"
+                />
+                <span class="space-y-0.5">
+                  <span class="block text-sm font-medium text-foreground">{{ t('admin.orders.paymentFeeRefunded') }}</span>
+                  <span class="block text-xs text-muted-foreground">{{ t('admin.orders.paymentFeeRefundedHint') }}</span>
+                </span>
+              </label>
             </form>
             <div
               v-if="refundTab === 'wallet' && canSelectWalletRefundTab(selectedOrder) && !canRefundToWallet(selectedOrder)"

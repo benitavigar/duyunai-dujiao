@@ -25,6 +25,7 @@ import {
   Newspaper,
   Ticket,
   Gift,
+  UserPlus,
   SlidersHorizontal,
   ShieldCheck,
   ScrollText,
@@ -43,6 +44,7 @@ import {
   Wifi,
   Send,
   Crown,
+  BadgeDollarSign,
   Bell,
   ImageIcon,
 } from 'lucide-vue-next'
@@ -247,6 +249,12 @@ const navGroups = computed<NavGroup[]>(() => {
           icon: Crown,
           permission: 'GET:/admin/member-levels',
         },
+        {
+          label: t('admin.navItems.userPrices'),
+          to: '/user-prices',
+          icon: BadgeDollarSign,
+          permission: 'GET:/admin/member-user-prices',
+        },
       ],
     },
     {
@@ -321,6 +329,12 @@ const navGroups = computed<NavGroup[]>(() => {
           to: '/gift-cards',
           icon: Gift,
           permission: 'GET:/admin/gift-cards',
+        },
+        {
+          label: t('admin.navItems.inviteCodes'),
+          to: '/invite-codes',
+          icon: UserPlus,
+          permission: 'GET:/admin/invite-codes',
         },
       ],
     },

@@ -103,6 +103,11 @@ const importViewMode = ref<'category' | 'flat'>('category')
 const upstreamCategories = ref<UpstreamCategory[]>([])
 const upstreamCategoriesSupported = ref(false)
 const loadingUpstreamCategories = ref(false)
+// 分类下的真实商品数量（遍历全部上游分页统计得出，不受管理端已加载页数影响）。
+// null 表示统计尚未完成或失败，此时分类列表退回按已加载商品计数，不阻塞展示。
+const categoryProductCounts = ref<Map<number, number> | null>(null)
+const loadingCategoryCounts = ref(false)
+const categoryCountsFailed = ref(false)
 const expandedCategoryIds = ref<Set<number>>(new Set())
 const autoCreateCategory = ref(false)
 const categoryImporting = ref(false)
@@ -427,6 +432,8 @@ const openImportModal = () => {
   mappedUpstreamIds.value = new Set()
   selectedProductIds.value = new Set()
   importExpandedIds.value = new Set()
+  categoryProductCounts.value = null
+  categoryCountsFailed.value = false
   showImportModal.value = true
 }
 
@@ -484,6 +491,27 @@ const fetchUpstreamCategories = async (connectionId: string) => {
   } finally { loadingUpstreamCategories.value = false }
 }
 
+// 拉取分类下的真实商品数量（后端遍历全部上游分页统计），避免商品数量较多时
+// 部分分类的商品仍在未加载的分页中，导致分类列表里看不到、误以为“对接不全”
+// 统计要遍历上游全部分页，商品多时较慢，所以不参与列表的加载态。
+const fetchUpstreamCategoryCounts = async (connectionId: string) => {
+  if (!connectionId) return
+  loadingCategoryCounts.value = true
+  categoryCountsFailed.value = false
+  try {
+    const res = await adminAPI.getUpstreamCategoryCounts({ connection_id: connectionId })
+    if (importConnectionId.value !== connectionId) return  // 已切换连接，丢弃过期结果
+    const counts = (res.data.data?.counts || {}) as Record<string, number>
+    categoryProductCounts.value = new Map(Object.entries(counts).map(([k, v]) => [Number(k), v]))
+  } catch {
+    if (importConnectionId.value !== connectionId) return
+    categoryProductCounts.value = null
+    categoryCountsFailed.value = true
+  } finally {
+    if (importConnectionId.value === connectionId) loadingCategoryCounts.value = false
+  }
+}
+
 // Group upstream products by category_id
 const productsByCategory = computed(() => {
   const map = new Map<number, UpstreamProduct[]>()
@@ -495,35 +523,49 @@ const productsByCategory = computed(() => {
   return map
 })
 
-// Build display list: upstream categories with product counts
+// Build display list: upstream categories with product counts.
+// productCount 优先取 categoryProductCounts（后端统计的真实全量数量），而不是
+// upstreamProducts（管理端当前已加载的分页），否则商品较多时未加载分页里的
+// 分类会被误判为空、从列表里消失。统计未就绪时退回已加载数量。
 const categoryDisplayList = computed(() => {
   // Build parent map for breadcrumb
   const catMap = new Map(upstreamCategories.value.map(c => [c.id, c]))
+  const counts = categoryProductCounts.value
+  const countOf = (catId: number) => counts ? (counts.get(catId) || 0) : (productsByCategory.value.get(catId) || []).length
 
-  const result: { category: UpstreamCategory; productCount: number; path: string; nonMappedCount: number }[] = []
+  const result: { category: UpstreamCategory; productCount: number; path: string; nonMappedCount: number; fullyLoaded: boolean }[] = []
 
   for (const cat of upstreamCategories.value) {
-    const products = productsByCategory.value.get(cat.id) || []
-    if (products.length === 0) continue  // Skip empty categories
+    const productCount = countOf(cat.id)
+    if (productCount === 0) continue  // Skip empty categories
 
+    const loadedProducts = productsByCategory.value.get(cat.id) || []
     const parentCat = cat.parent_id > 0 ? catMap.get(cat.parent_id) : undefined
     const path = parentCat
       ? `${getLocalizedText(parentCat.name)} / ${getLocalizedText(cat.name)}`
       : getLocalizedText(cat.name)
-    const nonMappedCount = products.filter(p => !mappedUpstreamIds.value.has(p.id)).length
+    // 未映射数量只能基于已加载商品估算；未全部加载时不能当作准确值展示/用于禁用按钮
+    const fullyLoaded = loadedProducts.length >= productCount
+    const loadedNonMapped = loadedProducts.filter(p => !mappedUpstreamIds.value.has(p.id)).length
+    // 未全部加载时，未映射数至少等于“已加载且未映射”的数量，避免因分页未加载全就误判为 0 导致按钮被禁用
+    const nonMappedCount = fullyLoaded ? loadedNonMapped : Math.max(loadedNonMapped, 1)
 
-    result.push({ category: cat, productCount: products.length, path, nonMappedCount })
+    result.push({ category: cat, productCount, path, nonMappedCount, fullyLoaded })
   }
 
   // Also include uncategorized (category_id = 0) if any
-  const uncategorized = productsByCategory.value.get(0) || []
-  if (uncategorized.length > 0) {
-    const nonMappedCount = uncategorized.filter(p => !mappedUpstreamIds.value.has(p.id)).length
+  const uncategorizedCount = countOf(0)
+  if (uncategorizedCount > 0) {
+    const loadedUncategorized = productsByCategory.value.get(0) || []
+    const fullyLoaded = loadedUncategorized.length >= uncategorizedCount
+    const loadedNonMapped = loadedUncategorized.filter(p => !mappedUpstreamIds.value.has(p.id)).length
+    const nonMappedCount = fullyLoaded ? loadedNonMapped : Math.max(loadedNonMapped, 1)
     result.push({
       category: { id: 0, parent_id: 0, slug: '', name: {}, icon: '', sort_order: -1 },
-      productCount: uncategorized.length,
+      productCount: uncategorizedCount,
       path: t('productMappings.import.uncategorized'),
       nonMappedCount,
+      fullyLoaded,
     })
   }
 
@@ -562,6 +604,11 @@ const handleImportCategory = async (catId: number) => {
     notifyError(t('productMappings.import.selectCategoryFirst'))
     return
   }
+  // 上游「未分类」组没有分类可供自动创建，必须指定本地分类
+  if (catId === 0 && localCatId === 0) {
+    notifyError(t('productMappings.import.uncategorizedNeedsLocalCategory'))
+    return
+  }
   categoryImporting.value = true
   try {
     const res = await adminAPI.batchImportByCategory({
@@ -580,6 +627,7 @@ const handleImportCategory = async (catId: number) => {
     }
     // Refresh mapped IDs and list
     fetchUpstreamProducts(importConnectionId.value)
+    fetchUpstreamCategoryCounts(importConnectionId.value)
     fetchMappings(1)
     fetchCategories()
   } catch (err: any) {
@@ -592,8 +640,12 @@ watch(importConnectionId, (value) => {
   importExpandedIds.value = new Set()
   expandedCategoryIds.value = new Set()
   autoCreateCategory.value = false
+  categoryProductCounts.value = null
+  categoryCountsFailed.value = false
+  loadingCategoryCounts.value = false
   fetchUpstreamProducts(value)
   fetchUpstreamCategories(value)
+  fetchUpstreamCategoryCounts(value)
 })
 
 const BATCH_SIZE = 3
@@ -601,9 +653,17 @@ const BATCH_SIZE = 3
 const handleBatchImport = async () => {
   const ids = Array.from(selectedProductIds.value)
   if (ids.length === 0) return
+  // 自动创建分类开关只在分类视图显示；平铺视图下即使状态残留也不能生效
+  const inCategoryView = importViewMode.value === 'category' && upstreamCategoriesSupported.value
+  const autoCreate = inCategoryView && autoCreateCategory.value
+  const categoryId = !autoCreate && importCategoryId.value !== '__none__' ? Number(importCategoryId.value) : 0
+  // 无分类商品无法上架（product_category_invalid），所以两种视图都必须有分类
+  if (!autoCreate && categoryId === 0) {
+    notifyError(t(inCategoryView ? 'productMappings.import.selectCategoryFirst' : 'productMappings.import.selectCategoryRequired'))
+    return
+  }
   importing.value = true
   importProgress.value = { done: 0, total: ids.length, success: 0 }
-  const categoryId = importCategoryId.value !== '__none__' ? Number(importCategoryId.value) : 0
   const allResults: { upstream_product_id: number; success: boolean; error?: string }[] = []
   let successCount = 0
 
@@ -616,6 +676,7 @@ const handleBatchImport = async () => {
           connection_id: Number(importConnectionId.value),
           upstream_product_ids: batchIds,
           category_id: categoryId || undefined,
+          auto_create_category: autoCreate,
         })
         const result = res.data.data as { results?: typeof allResults; success_count?: number } | null
         const batchResults = result?.results || []
@@ -626,7 +687,7 @@ const handleBatchImport = async () => {
           // 后端不支持批量接口，逐条导入
           for (const id of batchIds) {
             try {
-              await adminAPI.importUpstreamProduct({ connection_id: Number(importConnectionId.value), upstream_product_id: id, category_id: categoryId || undefined })
+              await adminAPI.importUpstreamProduct({ connection_id: Number(importConnectionId.value), upstream_product_id: id, category_id: categoryId || undefined, auto_create_category: autoCreate })
               allResults.push({ upstream_product_id: id, success: true }); successCount++
             } catch (singleErr: any) {
               allResults.push({ upstream_product_id: id, success: false, error: singleErr?.response?.data?.message || singleErr?.message })
@@ -1003,6 +1064,9 @@ onMounted(() => { fetchConnections(); fetchCategories(); fetchMappings() })
             <div v-else-if="loadingUpstream || loadingUpstreamCategories" class="px-6 py-12 text-center text-sm text-muted-foreground">{{ t('productMappings.import.upstreamProductLoading') }}</div>
             <div v-else-if="categoryDisplayList.length === 0" class="px-6 py-12 text-center text-sm text-muted-foreground">{{ t('productMappings.import.noUpstreamProducts') }}</div>
             <div v-else class="divide-y divide-border max-h-[55vh] overflow-y-auto">
+              <div v-if="loadingCategoryCounts || categoryCountsFailed" class="px-4 py-2 text-xs text-muted-foreground">
+                {{ t(loadingCategoryCounts ? 'productMappings.import.categoryCountsLoading' : 'productMappings.import.categoryCountsFailed') }}
+              </div>
               <div v-for="catItem in categoryDisplayList" :key="catItem.category.id">
                 <!-- Category header -->
                 <div class="flex items-center gap-3 px-4 py-3 bg-muted/30 cursor-pointer hover:bg-muted/50 transition-colors" @click="toggleCategoryExpand(catItem.category.id)">
@@ -1012,7 +1076,7 @@ onMounted(() => { fetchConnections(); fetchCategories(); fetchMappings() })
                   <div class="min-w-0 flex-1">
                     <span class="text-sm font-medium text-foreground">{{ catItem.path }}</span>
                     <span class="ml-2 text-xs text-muted-foreground">{{ t('productMappings.import.productsCount', { count: catItem.productCount }) }}</span>
-                    <span v-if="catItem.nonMappedCount < catItem.productCount" class="ml-1 text-xs text-amber-600">({{ catItem.productCount - catItem.nonMappedCount }} {{ t('productMappings.import.alreadyMapped') }})</span>
+                    <span v-if="catItem.fullyLoaded && catItem.nonMappedCount < catItem.productCount" class="ml-1 text-xs text-amber-600">({{ catItem.productCount - catItem.nonMappedCount }} {{ t('productMappings.import.alreadyMapped') }})</span>
                   </div>
                   <div class="flex items-center gap-2 shrink-0" @click.stop>
                     <Checkbox
@@ -1056,6 +1120,9 @@ onMounted(() => { fetchConnections(); fetchCategories(); fetchMappings() })
                         </div>
                       </div>
                     </div>
+                  </div>
+                  <div v-if="!catItem.fullyLoaded" class="px-4 pl-11 py-2 text-xs text-muted-foreground border-t border-border/30">
+                    {{ t('productMappings.import.categoryPartiallyLoaded', { loaded: (productsByCategory.get(catItem.category.id) || []).length, total: catItem.productCount }) }}
                   </div>
                 </div>
               </div>
