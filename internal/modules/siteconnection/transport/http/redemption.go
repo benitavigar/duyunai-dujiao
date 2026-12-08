@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	app "github.com/dujiao-next/internal/modules/siteconnection/application"
+	"github.com/dujiao-next/internal/modules/siteconnection/application/redemption"
 	contract "github.com/dujiao-next/internal/modules/siteconnection/contract"
 	"github.com/dujiao-next/internal/platform/http/ginutil"
 	"github.com/dujiao-next/internal/platform/http/response"
@@ -53,7 +53,7 @@ func (h *AdminHandler) RedeemHHYY(c *gin.Context) {
 		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
 		return
 	}
-	var req app.OperatorRedemption
+	var req redemption.OperatorRedemption
 	if !secretInput(c, &req) {
 		return
 	}

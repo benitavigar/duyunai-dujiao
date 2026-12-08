@@ -76,8 +76,6 @@ func NewService(connRepo siteconnectioncontract.Repository, appSecretKey, upload
 	return s
 }
 
-type OperatorRedemption = redemption.OperatorRedemption
-
 // SetMarkupReapplier 注入定价重算器（容器装配时调用）。
 func (s *Service) SetMarkupReapplier(r MarkupReapplier) {
 	s.markupReapplier = r

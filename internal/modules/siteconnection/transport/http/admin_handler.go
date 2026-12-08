@@ -8,6 +8,7 @@ import (
 	ginutil "github.com/dujiao-next/internal/platform/http/ginutil"
 
 	siteconnectionapp "github.com/dujiao-next/internal/modules/siteconnection/application"
+	"github.com/dujiao-next/internal/modules/siteconnection/application/redemption"
 	siteconnectioncontract "github.com/dujiao-next/internal/modules/siteconnection/contract"
 	siteconnectiondomain "github.com/dujiao-next/internal/modules/siteconnection/domain"
 	"github.com/dujiao-next/internal/platform/http/response"
@@ -26,7 +27,7 @@ type AdminService interface {
 	Ping(id uint) (*siteconnectionapp.PingResult, error)
 	LookupSupplierOrder(ctx context.Context, id uint, orderNo string) (*upstream.SupplierOrderStatus, error)
 	CheckSupplierCard(ctx context.Context, id uint, card string) (*upstream.SupplierCardStatus, error)
-	RedeemHHYY(context.Context, uint, uint, siteconnectionapp.OperatorRedemption) (*siteconnectiondomain.SupplierRedemption, error)
+	RedeemHHYY(context.Context, uint, uint, redemption.OperatorRedemption) (*siteconnectiondomain.SupplierRedemption, error)
 	LookupHHYYReceipt(context.Context, uint, string) (*siteconnectiondomain.SupplierRedemption, error)
 	SetStatus(id uint, status string) error
 }
