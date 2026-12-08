@@ -413,8 +413,9 @@ const (
 
 // 对接协议类型常量
 const (
-	ConnectionProtocolDujiaoNext     = "dujiao-next"
-	ConnectionProtocolHongyunUnified = "hongyunai-unified"
+	ConnectionProtocolDujiaoNext = "dujiao-next"
+	ConnectionProtocolHongyunV3  = "hongyunai-v3"
+	ConnectionProtocolHHYY       = "hhyy"
 )
 
 // API 凭证状态常量

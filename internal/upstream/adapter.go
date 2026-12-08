@@ -178,8 +178,8 @@ func NewAdapter(conn *siteconnectiondomain.Connection, uploadsDir string) (Adapt
 	switch conn.Protocol {
 	case constants.ConnectionProtocolDujiaoNext:
 		return NewDujiaoNextAdapter(conn, uploadsDir), nil
-	case constants.ConnectionProtocolHongyunUnified:
-		return NewHongyunAIAdapter(conn), nil
+	case constants.ConnectionProtocolHongyunV3, constants.ConnectionProtocolHHYY:
+		return newRechargeSupplier(conn)
 	default:
 		return nil, fmt.Errorf("unsupported protocol: %s", conn.Protocol)
 	}

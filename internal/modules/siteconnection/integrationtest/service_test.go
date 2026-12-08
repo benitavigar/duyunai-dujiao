@@ -1,6 +1,8 @@
 package siteconnection_test
 
 import (
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -13,6 +15,60 @@ import (
 
 	"github.com/shopspring/decimal"
 )
+
+func TestSupplierCredentialsAndIsolation(t *testing.T) {
+	repo := &siteConnectionRepoStub{}
+	svc := siteconnectionapp.NewService(repo, "local-fixture-key", t.TempDir())
+	input := siteconnectionapp.CreateInput{
+		Name: "test supplier", BaseURL: "https://hongyunai.pro/api/v3",
+		Protocol: constants.ConnectionProtocolHongyunV3,
+	}
+	if _, err := svc.Create(input); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetStatus(0, constants.ConnectionStatusActive); !errors.Is(err, siteconnectioncontract.ErrInvalid) {
+		t.Fatalf("enabled without token: %v", err)
+	}
+	const token = "unit-test-bearer"
+	conn, err := svc.Update(0, siteconnectionapp.UpdateInput{ApiSecret: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := crypto.Decrypt(crypto.DeriveKey("local-fixture-key"), repo.conn.ApiSecret)
+	if err != nil || stored != token || repo.conn.ApiKey != "" {
+		t.Fatal("secret was not stored exclusively in the encrypted field")
+	}
+	data, err := json.Marshal(conn)
+	if err != nil || strings.Contains(string(data), token) || strings.Contains(string(data), conn.ApiSecret) {
+		t.Fatal("connection JSON exposed a credential")
+	}
+	for _, change := range []siteconnectionapp.UpdateInput{
+		{BaseURL: "https://example.com"},
+		{Protocol: constants.ConnectionProtocolDujiaoNext},
+		{ApiKey: token},
+	} {
+		if _, err = svc.Update(0, change); !errors.Is(err, siteconnectioncontract.ErrInvalid) {
+			t.Fatalf("expected key scope validation error, got %v", err)
+		}
+	}
+}
+
+func TestHHYYUsesNoStoredCredentials(t *testing.T) {
+	repo := &siteConnectionRepoStub{}
+	svc := siteconnectionapp.NewService(repo, "test-secret-key", t.TempDir())
+	input := siteconnectionapp.CreateInput{Name: "HHYY", BaseURL: "https://aihhyy.com/api", Protocol: constants.ConnectionProtocolHHYY}
+	conn, err := svc.Create(input)
+	if err != nil || conn.ApiKey != "" || conn.ApiSecret != "" {
+		t.Fatalf("public channel setup failed: %v", err)
+	}
+	if _, err := svc.GetAdapter(conn); err != nil {
+		t.Fatal(err)
+	}
+	input.ApiSecret = "unexpected"
+	if _, err := svc.Create(input); !errors.Is(err, siteconnectioncontract.ErrInvalid) {
+		t.Fatal("unexpected credential accepted")
+	}
+}
 
 func TestSiteConnectionServicePingReturnsAdapterCreationError(t *testing.T) {
 	appSecretKey := "test-secret-key"

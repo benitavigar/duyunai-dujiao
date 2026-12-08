@@ -48,16 +48,32 @@ func (s *Service) Create(input CreateInput) (*siteconnectiondomain.Connection, e
 	if strings.TrimSpace(input.Name) == "" || strings.TrimSpace(input.BaseURL) == "" {
 		return nil, siteconnectioncontract.ErrInvalid
 	}
-	if strings.TrimSpace(input.ApiKey) == "" || strings.TrimSpace(input.ApiSecret) == "" {
-		return nil, siteconnectioncontract.ErrInvalid
-	}
-
 	protocol := strings.TrimSpace(input.Protocol)
 	if protocol == "" {
 		protocol = constants.ConnectionProtocolDujiaoNext
 	}
 
-	encryptedSecret, err := crypto.Encrypt(s.encryptKey, input.ApiSecret)
+	baseURL, err := connectionBaseURL(protocol, input.BaseURL)
+	if err != nil {
+		return nil, err
+	}
+	key := strings.TrimSpace(input.ApiKey)
+	secret := strings.TrimSpace(input.ApiSecret)
+	switch protocol {
+	case constants.ConnectionProtocolDujiaoNext:
+		if key == "" || secret == "" {
+			return nil, siteconnectioncontract.ErrInvalid
+		}
+	case constants.ConnectionProtocolHongyunV3:
+		if key != "" {
+			return nil, siteconnectioncontract.ErrInvalid
+		}
+	case constants.ConnectionProtocolHHYY:
+		if key != "" || secret != "" {
+			return nil, siteconnectioncontract.ErrInvalid
+		}
+	}
+	encryptedSecret, err := s.encryptSecret(secret)
 	if err != nil {
 		return nil, err
 	}
@@ -78,8 +94,8 @@ func (s *Service) Create(input CreateInput) (*siteconnectiondomain.Connection, e
 
 	conn := &siteconnectiondomain.Connection{
 		Name:               strings.TrimSpace(input.Name),
-		BaseURL:            strings.TrimRight(strings.TrimSpace(input.BaseURL), "/"),
-		ApiKey:             strings.TrimSpace(input.ApiKey),
+		BaseURL:            baseURL,
+		ApiKey:             key,
 		ApiSecret:          encryptedSecret,
 		Protocol:           protocol,
 		CallbackURL:        strings.TrimSpace(input.CallbackURL),
@@ -90,6 +106,10 @@ func (s *Service) Create(input CreateInput) (*siteconnectiondomain.Connection, e
 		PriceMarkupPercent: decimal.NewFromFloat(input.PriceMarkupPercent),
 		PriceRoundingMode:  roundingMode,
 		AutoSyncPrice:      input.AutoSyncPrice,
+	}
+	if protocol != constants.ConnectionProtocolDujiaoNext {
+		conn.CallbackURL = ""
+		conn.AutoSyncPrice = false
 	}
 
 	if err := s.connRepo.Create(conn); err != nil {
@@ -107,6 +127,36 @@ func (s *Service) Update(id uint, input UpdateInput) (*siteconnectiondomain.Conn
 	if conn == nil {
 		return nil, siteconnectioncontract.ErrNotFound
 	}
+	if p := strings.TrimSpace(input.Protocol); p != "" && p != conn.Protocol {
+		// The existing mapping IDs and credentials are scoped to this protocol.
+		return nil, siteconnectioncontract.ErrInvalid
+	}
+
+	baseURL := conn.BaseURL
+	if strings.TrimSpace(input.BaseURL) != "" {
+		baseURL = input.BaseURL
+	}
+	baseURL, err = connectionBaseURL(conn.Protocol, baseURL)
+	if err != nil {
+		return nil, err
+	}
+	if conn.Protocol == constants.ConnectionProtocolDujiaoNext && baseURL != conn.BaseURL &&
+		(strings.TrimSpace(input.ApiKey) == "" || strings.TrimSpace(input.ApiSecret) == "") {
+		return nil, siteconnectioncontract.ErrInvalid
+	}
+	if conn.Protocol != constants.ConnectionProtocolDujiaoNext && strings.TrimSpace(input.ApiKey) != "" {
+		return nil, siteconnectioncontract.ErrInvalid
+	}
+	if conn.Protocol == constants.ConnectionProtocolHHYY && strings.TrimSpace(input.ApiSecret) != "" {
+		return nil, siteconnectioncontract.ErrInvalid
+	}
+	if baseURL != conn.BaseURL || strings.TrimSpace(input.ApiSecret) != "" ||
+		(input.ApiKey != "" && strings.TrimSpace(input.ApiKey) != conn.ApiKey) {
+		conn.LastPingAt, conn.LastPingOK = nil, false
+		if conn.Status != constants.ConnectionStatusDisabled {
+			conn.Status = constants.ConnectionStatusPending
+		}
+	}
 
 	// 记录定价配置旧值，用于判断本次保存是否需要重算已映射商品的本地售价。
 	prevExchangeRate := conn.ExchangeRate
@@ -116,21 +166,16 @@ func (s *Service) Update(id uint, input UpdateInput) (*siteconnectiondomain.Conn
 	if strings.TrimSpace(input.Name) != "" {
 		conn.Name = strings.TrimSpace(input.Name)
 	}
-	if strings.TrimSpace(input.BaseURL) != "" {
-		conn.BaseURL = strings.TrimRight(strings.TrimSpace(input.BaseURL), "/")
-	}
+	conn.BaseURL = baseURL
 	if strings.TrimSpace(input.ApiKey) != "" {
 		conn.ApiKey = strings.TrimSpace(input.ApiKey)
 	}
 	if strings.TrimSpace(input.ApiSecret) != "" {
-		encrypted, err := crypto.Encrypt(s.encryptKey, input.ApiSecret)
+		encrypted, err := s.encryptSecret(strings.TrimSpace(input.ApiSecret))
 		if err != nil {
 			return nil, err
 		}
 		conn.ApiSecret = encrypted
-	}
-	if strings.TrimSpace(input.Protocol) != "" {
-		conn.Protocol = strings.TrimSpace(input.Protocol)
 	}
 	if input.CallbackURL != "" {
 		conn.CallbackURL = strings.TrimSpace(input.CallbackURL)
@@ -157,6 +202,10 @@ func (s *Service) Update(id uint, input UpdateInput) (*siteconnectiondomain.Conn
 	if input.AutoSyncPrice != nil {
 		conn.AutoSyncPrice = *input.AutoSyncPrice
 	}
+	if conn.Protocol != constants.ConnectionProtocolDujiaoNext {
+		conn.CallbackURL = ""
+		conn.AutoSyncPrice = false
+	}
 
 	if err := s.connRepo.Update(conn); err != nil {
 		return nil, err
@@ -168,7 +217,7 @@ func (s *Service) Update(id uint, input UpdateInput) (*siteconnectiondomain.Conn
 	priceConfigChanged := !conn.ExchangeRate.Equal(prevExchangeRate) ||
 		!conn.PriceMarkupPercent.Equal(prevMarkupPercent) ||
 		conn.PriceRoundingMode != prevRoundingMode
-	if priceConfigChanged && s.markupReapplier != nil {
+	if conn.Protocol == constants.ConnectionProtocolDujiaoNext && priceConfigChanged && s.markupReapplier != nil {
 		if _, err := s.markupReapplier.ReapplyMarkup(conn.ID); err != nil {
 			logger.Warnw("reapply_markup_after_connection_update_failed",
 				"connection_id", conn.ID, "error", err)
@@ -209,6 +258,12 @@ func (s *Service) SetStatus(id uint, status string) error {
 	if conn == nil {
 		return siteconnectioncontract.ErrNotFound
 	}
+	if status != constants.ConnectionStatusActive && status != constants.ConnectionStatusDisabled {
+		return siteconnectioncontract.ErrInvalid
+	}
+	if status == constants.ConnectionStatusActive && conn.Protocol == constants.ConnectionProtocolHongyunV3 && conn.ApiSecret == "" {
+		return siteconnectioncontract.ErrInvalid
+	}
 	conn.Status = status
 	return s.connRepo.Update(conn)
 }
@@ -223,18 +278,7 @@ func (s *Service) Ping(id uint) (*PingResult, error) {
 		return nil, siteconnectioncontract.ErrNotFound
 	}
 
-	// 解密 secret
-	decrypted, err := s.decryptSecret(conn)
-	if err != nil {
-		return nil, err
-	}
-
-	adapter, err := upstream.NewAdapter(&siteconnectiondomain.Connection{
-		BaseURL:   conn.BaseURL,
-		ApiKey:    conn.ApiKey,
-		ApiSecret: decrypted,
-		Protocol:  conn.Protocol,
-	}, s.uploadsDir)
+	adapter, err := s.GetAdapter(conn)
 	if err != nil {
 		return nil, err
 	}
@@ -272,9 +316,16 @@ func (s *Service) Ping(id uint) (*PingResult, error) {
 
 // GetAdapter 获取连接的适配器（解密 secret 后构建）
 func (s *Service) GetAdapter(conn *siteconnectiondomain.Connection) (upstream.Adapter, error) {
-	decrypted, err := s.decryptSecret(conn)
-	if err != nil {
-		return nil, err
+	var decrypted string
+	if conn.Protocol != constants.ConnectionProtocolHHYY {
+		if conn.Protocol == constants.ConnectionProtocolHongyunV3 && conn.ApiSecret == "" {
+			return nil, siteconnectioncontract.ErrInvalid
+		}
+		var err error
+		decrypted, err = s.decryptSecret(conn)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return upstream.NewAdapter(&siteconnectiondomain.Connection{
@@ -283,6 +334,29 @@ func (s *Service) GetAdapter(conn *siteconnectiondomain.Connection) (upstream.Ad
 		ApiSecret: decrypted,
 		Protocol:  conn.Protocol,
 	}, s.uploadsDir)
+}
+
+func connectionBaseURL(protocol, raw string) (string, error) {
+	switch protocol {
+	case constants.ConnectionProtocolDujiaoNext:
+		return strings.TrimRight(strings.TrimSpace(raw), "/"), nil
+	case constants.ConnectionProtocolHongyunV3, constants.ConnectionProtocolHHYY:
+		if canonical, err := upstream.CanonicalSupplierBaseURL(protocol, raw); err == nil {
+			return canonical, nil
+		}
+	}
+	return "", siteconnectioncontract.ErrInvalid
+}
+
+func (s *Service) encryptSecret(secret string) (string, error) {
+	if secret == "" {
+		return "", nil
+	}
+	ciphertext, err := crypto.Encrypt(s.encryptKey, secret)
+	if len(ciphertext) > 512 {
+		return "", siteconnectioncontract.ErrInvalid
+	}
+	return ciphertext, err
 }
 
 func (s *Service) decryptSecret(conn *siteconnectiondomain.Connection) (string, error) {

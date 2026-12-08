@@ -561,6 +561,10 @@ export const adminAPI = {
   updateSiteConnection: (id: number, data: Partial<AdminSiteConnection>) => api.put(`/admin/site-connections/${id}`, data),
   deleteSiteConnection: (id: number) => api.delete(`/admin/site-connections/${id}`),
   pingSiteConnection: (id: number) => api.post(`/admin/site-connections/${id}/ping`),
+  supplierOrderStatus: (id: number, value: string) => api.post(`/admin/site-connections/${id}/order-status`, { value }),
+  supplierCardStatus: (id: number, value: string) => api.post(`/admin/site-connections/${id}/card-status`, { value }),
+  supplierReceipt: (id: number, cdk: string) => api.post(`/admin/site-connections/${id}/supplier/receipt`, { cdk }),
+  supplierRedeem: (id: number, data: { cdk: string; kind: 'chatgpt' | 'claude'; account_ref: string; confirmed: boolean }) => api.post(`/admin/site-connections/${id}/supplier/redeem`, data, { timeoutMs: 50000 }),
   updateSiteConnectionStatus: (id: number, data: { is_active?: boolean; status?: string }) => api.put(`/admin/site-connections/${id}/status`, data),
   reapplyConnectionMarkup: (id: number) => api.post(`/admin/site-connections/${id}/reapply-markup`),
   // Product Mappings

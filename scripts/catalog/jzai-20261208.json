@@ -1,0 +1,884 @@
+{
+  "source": "https://jzai1688.com",
+  "checked": "2026-12-08",
+  "categories": [
+    {
+      "id": 1,
+      "name": {
+        "zh-CN": "ChatGPT iOS 充值",
+        "zh-TW": "ChatGPT iOS 儲值",
+        "en-US": "ChatGPT for iOS"
+      },
+      "sort_order": 9
+    },
+    {
+      "id": 2,
+      "name": {
+        "zh-CN": "Claude",
+        "zh-TW": "Claude",
+        "en-US": "Claude"
+      },
+      "sort_order": 7
+    },
+    {
+      "id": 3,
+      "name": {
+        "zh-CN": "Codex 短信服务",
+        "zh-TW": "Codex 簡訊服務",
+        "en-US": "Codex SMS services"
+      },
+      "sort_order": 0
+    },
+    {
+      "id": 4,
+      "name": {
+        "zh-CN": "Gemini",
+        "zh-TW": "Gemini",
+        "en-US": "Gemini"
+      },
+      "sort_order": 5
+    },
+    {
+      "id": 5,
+      "name": {
+        "zh-CN": "Codex 与 API 额度",
+        "zh-TW": "Codex 與 API 額度",
+        "en-US": "Codex and API credits"
+      },
+      "sort_order": 8
+    },
+    {
+      "id": 6,
+      "name": {
+        "zh-CN": "ChatGPT 银行卡充值",
+        "zh-TW": "ChatGPT 銀行卡儲值",
+        "en-US": "ChatGPT card top-ups"
+      },
+      "sort_order": 10
+    },
+    {
+      "id": 8,
+      "name": {
+        "zh-CN": "Grok",
+        "zh-TW": "Grok",
+        "en-US": "Grok"
+      },
+      "sort_order": 4
+    },
+    {
+      "id": 9,
+      "name": {
+        "zh-CN": "ChatGPT 谷歌商店充值",
+        "zh-TW": "ChatGPT Google 商店儲值",
+        "en-US": "ChatGPT via Google Play"
+      },
+      "sort_order": 11
+    }
+  ],
+  "products": [
+    {
+      "source_id": 40,
+      "category_id": 9,
+      "title": {
+        "zh-CN": "ChatGPT Plus 美国 Google Play 充值（基础版）",
+        "zh-TW": "ChatGPT Plus 美國 Google Play 儲值（基本版）",
+        "en-US": "ChatGPT Plus via US Google Play (basic)"
+      },
+      "price": "85.00",
+      "skus": [
+        {
+          "source_id": 65,
+          "label": {
+            "zh-CN": "默认规格",
+            "zh-TW": "預設規格",
+            "en-US": "Default"
+          },
+          "price": "85.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 35,
+      "category_id": 9,
+      "title": {
+        "zh-CN": "ChatGPT Plus 美国 Google Play 充值（服务版）",
+        "zh-TW": "ChatGPT Plus 美國 Google Play 儲值（服務版）",
+        "en-US": "ChatGPT Plus via US Google Play (service edition)"
+      },
+      "price": "103.00",
+      "skus": [
+        {
+          "source_id": 50,
+          "label": {
+            "zh-CN": "默认规格",
+            "zh-TW": "預設規格",
+            "en-US": "Default"
+          },
+          "price": "103.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 37,
+      "category_id": 6,
+      "title": {
+        "zh-CN": "ChatGPT Plus 菲律宾银行卡充值（优惠资格限定）",
+        "zh-TW": "ChatGPT Plus 菲律賓銀行卡儲值（限優惠資格）",
+        "en-US": "ChatGPT Plus card top-up in the Philippines (offer eligibility required)"
+      },
+      "price": "60.00",
+      "skus": [
+        {
+          "source_id": 52,
+          "label": {
+            "zh-CN": "默认规格",
+            "zh-TW": "預設規格",
+            "en-US": "Default"
+          },
+          "price": "60.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 18,
+      "category_id": 6,
+      "title": {
+        "zh-CN": "ChatGPT Plus 银行卡充值",
+        "zh-TW": "ChatGPT Plus 銀行卡儲值",
+        "en-US": "ChatGPT Plus card top-up"
+      },
+      "price": "107.00",
+      "skus": [
+        {
+          "source_id": 55,
+          "label": {
+            "zh-CN": "菲律宾",
+            "zh-TW": "菲律賓",
+            "en-US": "Philippines"
+          },
+          "price": "107.00",
+          "source_active": true
+        },
+        {
+          "source_id": 71,
+          "label": {
+            "zh-CN": "日本",
+            "zh-TW": "日本",
+            "en-US": "Japan"
+          },
+          "price": "120.00",
+          "source_active": true
+        },
+        {
+          "source_id": 19,
+          "label": {
+            "zh-CN": "美国",
+            "zh-TW": "美國",
+            "en-US": "United States"
+          },
+          "price": "140.00",
+          "source_active": true
+        },
+        {
+          "source_id": 70,
+          "label": {
+            "zh-CN": "埃及",
+            "zh-TW": "埃及",
+            "en-US": "Egypt"
+          },
+          "price": "117.00",
+          "source_active": true
+        },
+        {
+          "source_id": 62,
+          "label": {
+            "zh-CN": "自定义地区",
+            "zh-TW": "自訂地區",
+            "en-US": "Custom region"
+          },
+          "price": "999.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 1,
+      "category_id": 1,
+      "title": {
+        "zh-CN": "ChatGPT Plus iOS 充值",
+        "zh-TW": "ChatGPT Plus iOS 儲值",
+        "en-US": "ChatGPT Plus for iOS"
+      },
+      "price": "120.00",
+      "skus": [
+        {
+          "source_id": 1,
+          "label": {
+            "zh-CN": "默认规格",
+            "zh-TW": "預設規格",
+            "en-US": "Default"
+          },
+          "price": "120.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 17,
+      "category_id": 6,
+      "title": {
+        "zh-CN": "ChatGPT Go 银行卡充值",
+        "zh-TW": "ChatGPT Go 銀行卡儲值",
+        "en-US": "ChatGPT Go card top-up"
+      },
+      "price": "27.00",
+      "skus": [
+        {
+          "source_id": 56,
+          "label": {
+            "zh-CN": "埃及",
+            "zh-TW": "埃及",
+            "en-US": "Egypt"
+          },
+          "price": "27.00",
+          "source_active": true
+        },
+        {
+          "source_id": 18,
+          "label": {
+            "zh-CN": "菲律宾",
+            "zh-TW": "菲律賓",
+            "en-US": "Philippines"
+          },
+          "price": "33.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 19,
+      "category_id": 1,
+      "title": {
+        "zh-CN": "ChatGPT Pro 5× iOS 充值（100 美元档）",
+        "zh-TW": "ChatGPT Pro 5× iOS 儲值（100 美元級別）",
+        "en-US": "ChatGPT Pro 5× for iOS (USD 100 tier)"
+      },
+      "price": "585.00",
+      "skus": [
+        {
+          "source_id": 20,
+          "label": {
+            "zh-CN": "默认规格",
+            "zh-TW": "預設規格",
+            "en-US": "Default"
+          },
+          "price": "585.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 4,
+      "category_id": 6,
+      "title": {
+        "zh-CN": "ChatGPT Pro 20× 银行卡充值（200 美元档）",
+        "zh-TW": "ChatGPT Pro 20× 銀行卡儲值（200 美元級別）",
+        "en-US": "ChatGPT Pro 20× card top-up (USD 200 tier)"
+      },
+      "price": "980.00",
+      "skus": [
+        {
+          "source_id": 4,
+          "label": {
+            "zh-CN": "菲律宾",
+            "zh-TW": "菲律賓",
+            "en-US": "Philippines"
+          },
+          "price": "980.00",
+          "source_active": true
+        },
+        {
+          "source_id": 73,
+          "label": {
+            "zh-CN": "埃及",
+            "zh-TW": "埃及",
+            "en-US": "Egypt"
+          },
+          "price": "1130.00",
+          "source_active": true
+        },
+        {
+          "source_id": 72,
+          "label": {
+            "zh-CN": "智利",
+            "zh-TW": "智利",
+            "en-US": "Chile"
+          },
+          "price": "1190.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 21,
+      "category_id": 5,
+      "title": {
+        "zh-CN": "Codex 额度充值",
+        "zh-TW": "Codex 額度儲值",
+        "en-US": "Codex credits"
+      },
+      "price": "72.00",
+      "skus": [
+        {
+          "source_id": 22,
+          "label": {
+            "zh-CN": "250 点（10 美元）",
+            "zh-TW": "250 點（10 美元）",
+            "en-US": "250 credits (USD 10)"
+          },
+          "price": "72.00",
+          "source_active": true
+        },
+        {
+          "source_id": 23,
+          "label": {
+            "zh-CN": "500 点（20 美元）",
+            "zh-TW": "500 點（20 美元）",
+            "en-US": "500 credits (USD 20)"
+          },
+          "price": "140.00",
+          "source_active": true
+        },
+        {
+          "source_id": 24,
+          "label": {
+            "zh-CN": "1000 点（40 美元）",
+            "zh-TW": "1000 點（40 美元）",
+            "en-US": "1000 credits (USD 40)"
+          },
+          "price": "275.00",
+          "source_active": true
+        },
+        {
+          "source_id": 25,
+          "label": {
+            "zh-CN": "2000 点（80 美元）",
+            "zh-TW": "2000 點（80 美元）",
+            "en-US": "2000 credits (USD 80)"
+          },
+          "price": "550.00",
+          "source_active": true
+        },
+        {
+          "source_id": 45,
+          "label": {
+            "zh-CN": "2500 点（100 美元）",
+            "zh-TW": "2500 點（100 美元）",
+            "en-US": "2500 credits (USD 100)"
+          },
+          "price": "700.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 15,
+      "category_id": 1,
+      "title": {
+        "zh-CN": "ChatGPT Plus iOS 年卡",
+        "zh-TW": "ChatGPT Plus iOS 年卡",
+        "en-US": "ChatGPT Plus annual plan for iOS"
+      },
+      "price": "1170.00",
+      "skus": [
+        {
+          "source_id": 16,
+          "label": {
+            "zh-CN": "默认规格",
+            "zh-TW": "預設規格",
+            "en-US": "Default"
+          },
+          "price": "1170.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 6,
+      "category_id": 6,
+      "title": {
+        "zh-CN": "ChatGPT Pro 5× 银行卡充值（100 美元档）",
+        "zh-TW": "ChatGPT Pro 5× 銀行卡儲值（100 美元級別）",
+        "en-US": "ChatGPT Pro 5× card top-up (USD 100 tier)"
+      },
+      "price": "620.00",
+      "skus": [
+        {
+          "source_id": 6,
+          "label": {
+            "zh-CN": "埃及",
+            "zh-TW": "埃及",
+            "en-US": "Egypt"
+          },
+          "price": "620.00",
+          "source_active": true
+        },
+        {
+          "source_id": 57,
+          "label": {
+            "zh-CN": "智利",
+            "zh-TW": "智利",
+            "en-US": "Chile"
+          },
+          "price": "590.00",
+          "source_active": true
+        },
+        {
+          "source_id": 58,
+          "label": {
+            "zh-CN": "菲律宾",
+            "zh-TW": "菲律賓",
+            "en-US": "Philippines"
+          },
+          "price": "640.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 8,
+      "category_id": 3,
+      "title": {
+        "zh-CN": "Codex 美国实体卡短信服务（单次）",
+        "zh-TW": "Codex 美國實體卡簡訊服務（單次）",
+        "en-US": "Codex US SIM SMS service (single use)"
+      },
+      "price": "3.00",
+      "skus": [
+        {
+          "source_id": 8,
+          "label": {
+            "zh-CN": "默认规格",
+            "zh-TW": "預設規格",
+            "en-US": "Default"
+          },
+          "price": "3.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 20,
+      "category_id": 1,
+      "title": {
+        "zh-CN": "ChatGPT Pro 20× iOS 充值（200 美元档）",
+        "zh-TW": "ChatGPT Pro 20× iOS 儲值（200 美元級別）",
+        "en-US": "ChatGPT Pro 20× for iOS (USD 200 tier)"
+      },
+      "price": "1170.00",
+      "skus": [
+        {
+          "source_id": 21,
+          "label": {
+            "zh-CN": "默认规格",
+            "zh-TW": "預設規格",
+            "en-US": "Default"
+          },
+          "price": "1170.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 9,
+      "category_id": 3,
+      "title": {
+        "zh-CN": "Codex 美国短信服务（30 天）",
+        "zh-TW": "Codex 美國簡訊服務（30 天）",
+        "en-US": "Codex US SMS service (30 days)"
+      },
+      "price": "10.00",
+      "skus": [
+        {
+          "source_id": 9,
+          "label": {
+            "zh-CN": "默认规格",
+            "zh-TW": "預設規格",
+            "en-US": "Default"
+          },
+          "price": "10.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 31,
+      "category_id": 8,
+      "title": {
+        "zh-CN": "Grok 美国区订阅兑换码",
+        "zh-TW": "Grok 美國區訂閱兌換碼",
+        "en-US": "Grok US subscription codes"
+      },
+      "price": "55.00",
+      "skus": [
+        {
+          "source_id": 61,
+          "label": {
+            "zh-CN": "Grok Plus",
+            "zh-TW": "Grok Plus",
+            "en-US": "Grok Plus"
+          },
+          "price": "55.00",
+          "source_active": true
+        },
+        {
+          "source_id": 46,
+          "label": {
+            "zh-CN": "Grok Premium",
+            "zh-TW": "Grok Premium",
+            "en-US": "Grok Premium"
+          },
+          "price": "195.00",
+          "source_active": true
+        },
+        {
+          "source_id": 59,
+          "label": {
+            "zh-CN": "Grok Supe",
+            "zh-TW": "Grok Supe",
+            "en-US": "Grok Supe"
+          },
+          "price": "650.00",
+          "source_active": true
+        },
+        {
+          "source_id": 60,
+          "label": {
+            "zh-CN": "Grok Ultra",
+            "zh-TW": "Grok Ultra",
+            "en-US": "Grok Ultra"
+          },
+          "price": "1270.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 30,
+      "category_id": 1,
+      "title": {
+        "zh-CN": "ChatGPT Pro 50× iOS 充值（500 美元档）",
+        "zh-TW": "ChatGPT Pro 50× iOS 儲值（500 美元級別）",
+        "en-US": "ChatGPT Pro 50× for iOS (USD 500 tier)"
+      },
+      "price": "3050.00",
+      "skus": [
+        {
+          "source_id": 44,
+          "label": {
+            "zh-CN": "默认规格",
+            "zh-TW": "預設規格",
+            "en-US": "Default"
+          },
+          "price": "3050.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 28,
+      "category_id": 6,
+      "title": {
+        "zh-CN": "ChatGPT Pro 50× 银行卡充值（500 美元档）",
+        "zh-TW": "ChatGPT Pro 50× 銀行卡儲值（500 美元級別）",
+        "en-US": "ChatGPT Pro 50× card top-up (USD 500 tier)"
+      },
+      "price": "3000.00",
+      "skus": [
+        {
+          "source_id": 53,
+          "label": {
+            "zh-CN": "埃及 50×",
+            "zh-TW": "埃及 50×",
+            "en-US": "Egypt 50×"
+          },
+          "price": "3000.00",
+          "source_active": true
+        },
+        {
+          "source_id": 54,
+          "label": {
+            "zh-CN": "智利 50×",
+            "zh-TW": "智利 50×",
+            "en-US": "Chile 50×"
+          },
+          "price": "2930.00",
+          "source_active": true
+        },
+        {
+          "source_id": 34,
+          "label": {
+            "zh-CN": "菲律宾 50×",
+            "zh-TW": "菲律賓 50×",
+            "en-US": "Philippines 50×"
+          },
+          "price": "3200.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 23,
+      "category_id": 6,
+      "title": {
+        "zh-CN": "ChatGPT Pro 10× 银行卡续订（到期前 3 天内）",
+        "zh-TW": "ChatGPT Pro 10× 銀行卡續訂（到期前 3 天內）",
+        "en-US": "ChatGPT Pro 10× card renewal (within 3 days of expiry)"
+      },
+      "price": "990.00",
+      "skus": [
+        {
+          "source_id": 29,
+          "label": {
+            "zh-CN": "默认规格",
+            "zh-TW": "預設規格",
+            "en-US": "Default"
+          },
+          "price": "990.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 25,
+      "category_id": 2,
+      "title": {
+        "zh-CN": "Claude Max 5× iOS 充值",
+        "zh-TW": "Claude Max 5× iOS 儲值",
+        "en-US": "Claude Max 5× for iOS"
+      },
+      "price": "780.00",
+      "skus": [
+        {
+          "source_id": 31,
+          "label": {
+            "zh-CN": "默认规格",
+            "zh-TW": "預設規格",
+            "en-US": "Default"
+          },
+          "price": "780.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 41,
+      "category_id": 4,
+      "title": {
+        "zh-CN": "Gemini 订阅兑换码",
+        "zh-TW": "Gemini 訂閱兌換碼",
+        "en-US": "Gemini subscription codes"
+      },
+      "price": "35.00",
+      "skus": [
+        {
+          "source_id": 75,
+          "label": {
+            "zh-CN": "Gemini Plus 月卡",
+            "zh-TW": "Gemini Plus 月卡",
+            "en-US": "Gemini Plus monthly"
+          },
+          "price": "35.00",
+          "source_active": true
+        },
+        {
+          "source_id": 79,
+          "label": {
+            "zh-CN": "Gemini Pro 年卡",
+            "zh-TW": "Gemini Pro 年卡",
+            "en-US": "Gemini Pro annual"
+          },
+          "price": "1210.00",
+          "source_active": true
+        },
+        {
+          "source_id": 76,
+          "label": {
+            "zh-CN": "Gemini Pro 月卡",
+            "zh-TW": "Gemini Pro 月卡",
+            "en-US": "Gemini Pro monthly"
+          },
+          "price": "130.00",
+          "source_active": true
+        },
+        {
+          "source_id": 77,
+          "label": {
+            "zh-CN": "Gemini Ultra 5× 月卡",
+            "zh-TW": "Gemini Ultra 5× 月卡",
+            "en-US": "Gemini Ultra 5× monthly"
+          },
+          "price": "640.00",
+          "source_active": true
+        },
+        {
+          "source_id": 78,
+          "label": {
+            "zh-CN": "Gemini Ultra 20× 月卡",
+            "zh-TW": "Gemini Ultra 20× 月卡",
+            "en-US": "Gemini Ultra 20× monthly"
+          },
+          "price": "1380.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 39,
+      "category_id": 6,
+      "title": {
+        "zh-CN": "ChatGPT Team 席位充值",
+        "zh-TW": "ChatGPT Team 席位儲值",
+        "en-US": "ChatGPT Team seats"
+      },
+      "price": "149.00",
+      "skus": [
+        {
+          "source_id": 68,
+          "label": {
+            "zh-CN": "标准席位 × 1",
+            "zh-TW": "標準席位 × 1",
+            "en-US": "1 standard seat"
+          },
+          "price": "149.00",
+          "source_active": true
+        },
+        {
+          "source_id": 67,
+          "label": {
+            "zh-CN": "高级席位 × 1",
+            "zh-TW": "進階席位 × 1",
+            "en-US": "1 advanced seat"
+          },
+          "price": "700.00",
+          "source_active": true
+        },
+        {
+          "source_id": 64,
+          "label": {
+            "zh-CN": "标准席位 × 2",
+            "zh-TW": "標準席位 × 2",
+            "en-US": "2 standard seats"
+          },
+          "price": "298.00",
+          "source_active": true
+        },
+        {
+          "source_id": 66,
+          "label": {
+            "zh-CN": "高级席位 × 2",
+            "zh-TW": "進階席位 × 2",
+            "en-US": "2 advanced seats"
+          },
+          "price": "1550.00",
+          "source_active": true
+        }
+      ]
+    },
+    {
+      "source_id": 27,
+      "category_id": 5,
+      "title": {
+        "zh-CN": "OpenAI API 额度",
+        "zh-TW": "OpenAI API 額度",
+        "en-US": "OpenAI API credits"
+      },
+      "price": "70.00",
+      "skus": [
+        {
+          "source_id": 36,
+          "label": {
+            "zh-CN": "10 美元额度",
+            "zh-TW": "10 美元額度",
+            "en-US": "USD 10 credit"
+          },
+          "price": "70.00",
+          "source_active": true
+        },
+        {
+          "source_id": 37,
+          "label": {
+            "zh-CN": "20 美元额度",
+            "zh-TW": "20 美元額度",
+            "en-US": "USD 20 credit"
+          },
+          "price": "140.00",
+          "source_active": true
+        },
+        {
+          "source_id": 38,
+          "label": {
+            "zh-CN": "30 美元额度",
+            "zh-TW": "30 美元額度",
+            "en-US": "USD 30 credit"
+          },
+          "price": "280.00",
+          "source_active": true
+        },
+        {
+          "source_id": 39,
+          "label": {
+            "zh-CN": "50 美元额度",
+            "zh-TW": "50 美元額度",
+            "en-US": "USD 50 credit"
+          },
+          "price": "350.00",
+          "source_active": true
+        },
+        {
+          "source_id": 40,
+          "label": {
+            "zh-CN": "100 美元额度",
+            "zh-TW": "100 美元額度",
+            "en-US": "USD 100 credit"
+          },
+          "price": "688.00",
+          "source_active": true
+        },
+        {
+          "source_id": 41,
+          "label": {
+            "zh-CN": "150 美元额度",
+            "zh-TW": "150 美元額度",
+            "en-US": "USD 150 credit"
+          },
+          "price": "1045.00",
+          "source_active": true
+        },
+        {
+          "source_id": 42,
+          "label": {
+            "zh-CN": "200 美元额度",
+            "zh-TW": "200 美元額度",
+            "en-US": "USD 200 credit"
+          },
+          "price": "1380.00",
+          "source_active": true
+        },
+        {
+          "source_id": 43,
+          "label": {
+            "zh-CN": "300 美元额度",
+            "zh-TW": "300 美元額度",
+            "en-US": "USD 300 credit"
+          },
+          "price": "2085.00",
+          "source_active": true
+        }
+      ]
+    }
+  ]
+}

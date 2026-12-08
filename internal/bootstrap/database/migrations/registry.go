@@ -84,6 +84,8 @@ func AutoMigrate() error {
 		&settingsstore.SettingRecord{},
 		&apicredentialdomain.ApiCredential{},
 		&siteconnectiondomain.Connection{},
+		&siteconnectiondomain.SupplierRedemption{},
+		&siteconnectiondomain.SupplierRedemptionKey{},
 		&mappingdomain.Mapping{},
 		&mappingdomain.SKUMapping{},
 		&procurementdomain.Order{},

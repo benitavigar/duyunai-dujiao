@@ -952,7 +952,7 @@ onMounted(() => { fetchConnections(); fetchCategories(); fetchMappings() })
               <Select v-model="importConnectionId">
                 <SelectTrigger class="h-9 w-full"><SelectValue :placeholder="t('productMappings.import.selectConnectionPlaceholder')" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem v-for="conn in connections" :key="conn.id" :value="String(conn.id)">{{ conn.name }}</SelectItem>
+                  <SelectItem v-for="conn in connections.filter(c => c.protocol === 'dujiao-next')" :key="conn.id" :value="String(conn.id)">{{ conn.name }}</SelectItem>
                 </SelectContent>
               </Select>
             </div>

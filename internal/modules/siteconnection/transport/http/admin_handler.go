@@ -1,7 +1,9 @@
 package siteconnectionhttp
 
 import (
+	"context"
 	"errors"
+	"time"
 
 	ginutil "github.com/dujiao-next/internal/platform/http/ginutil"
 
@@ -9,6 +11,7 @@ import (
 	siteconnectioncontract "github.com/dujiao-next/internal/modules/siteconnection/contract"
 	siteconnectiondomain "github.com/dujiao-next/internal/modules/siteconnection/domain"
 	"github.com/dujiao-next/internal/platform/http/response"
+	"github.com/dujiao-next/internal/upstream"
 
 	"github.com/gin-gonic/gin"
 )
@@ -21,6 +24,10 @@ type AdminService interface {
 	Update(id uint, input siteconnectionapp.UpdateInput) (*siteconnectiondomain.Connection, error)
 	Delete(id uint) error
 	Ping(id uint) (*siteconnectionapp.PingResult, error)
+	LookupSupplierOrder(ctx context.Context, id uint, orderNo string) (*upstream.SupplierOrderStatus, error)
+	CheckSupplierCard(ctx context.Context, id uint, card string) (*upstream.SupplierCardStatus, error)
+	RedeemHHYY(context.Context, uint, uint, siteconnectionapp.OperatorRedemption) (*siteconnectiondomain.SupplierRedemption, error)
+	LookupHHYYReceipt(context.Context, uint, string) (*siteconnectiondomain.SupplierRedemption, error)
 	SetStatus(id uint, status string) error
 }
 
@@ -124,6 +131,10 @@ func (h *AdminHandler) UpdateSiteConnection(c *gin.Context) {
 
 	conn, err := h.connections.Update(id, input)
 	if err != nil {
+		if errors.Is(err, siteconnectioncontract.ErrInvalid) {
+			ginutil.RespondError(c, response.CodeBadRequest, "error.connection_invalid", nil)
+			return
+		}
 		if errors.Is(err, siteconnectioncontract.ErrNotFound) {
 			ginutil.RespondError(c, response.CodeNotFound, "error.connection_not_found", nil)
 			return
@@ -133,6 +144,42 @@ func (h *AdminHandler) UpdateSiteConnection(c *gin.Context) {
 	}
 
 	response.Success(c, conn)
+}
+
+// Keep order identifiers and voucher codes out of URLs, access logs and caches.
+func (h *AdminHandler) LookupSupplierOrder(c *gin.Context) {
+	h.lookupSupplier(c, false)
+}
+
+func (h *AdminHandler) CheckSupplierCard(c *gin.Context) {
+	h.lookupSupplier(c, true)
+}
+
+func (h *AdminHandler) lookupSupplier(c *gin.Context, card bool) {
+	id, err := ginutil.ParseParamUint(c, "id")
+	if err != nil {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
+		return
+	}
+	var input struct {
+		Value string `json:"value"`
+	}
+	if !secretInput(c, &input) {
+		return
+	}
+	if input.Value == "" || len(input.Value) > 512 {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
+	defer cancel()
+	var result any
+	if card {
+		result, err = h.connections.CheckSupplierCard(ctx, id, input.Value)
+	} else {
+		result, err = h.connections.LookupSupplierOrder(ctx, id, input.Value)
+	}
+	supplierResult(c, result, err)
 }
 
 // DeleteSiteConnection 删除对接连接
@@ -212,6 +259,10 @@ func (h *AdminHandler) UpdateSiteConnectionStatus(c *gin.Context) {
 	}
 
 	if err := h.connections.SetStatus(id, req.Status); err != nil {
+		if errors.Is(err, siteconnectioncontract.ErrInvalid) {
+			ginutil.RespondError(c, response.CodeBadRequest, "error.connection_invalid", nil)
+			return
+		}
 		if errors.Is(err, siteconnectioncontract.ErrNotFound) {
 			ginutil.RespondError(c, response.CodeNotFound, "error.connection_not_found", nil)
 			return

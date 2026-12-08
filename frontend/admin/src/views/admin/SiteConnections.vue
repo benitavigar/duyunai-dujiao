@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import type { AdminSiteConnection } from '@/api/types'
+import SupplierOperations from '@/components/SupplierOperations.vue'
 import IdCell from '@/components/IdCell.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -48,7 +49,6 @@ const reapplyingId = ref<number | null>(null)
 const siteConnectionSchema = {
   name: [rules.required()],
   base_url: [rules.required(), rules.url()],
-  api_key: [rules.required()],
 }
 const { errors, validate, clearErrors } = useFormValidation(siteConnectionSchema)
 
@@ -119,7 +119,7 @@ const openEditModal = (conn: AdminSiteConnection) => {
     name: conn.name || '',
     base_url: conn.base_url || '',
     api_key: conn.api_key || '',
-    api_secret: conn.api_secret || '',
+    api_secret: '',
     protocol: conn.protocol || 'dujiao-next',
     callback_url: conn.callback_url || '',
     retry_max: conn.retry_max ?? 3,
@@ -145,7 +145,19 @@ const openEditModal = (conn: AdminSiteConnection) => {
 
 const closeModal = () => {
   showModal.value = false
+  form.api_secret = ''
   clearErrors()
+}
+
+const changeProtocol = (value: unknown) => {
+  if (isEditing.value || typeof value !== 'string') return
+  form.protocol = value
+  form.base_url = value === 'hhyy' ? 'https://aihhyy.com/api' :
+    value === 'hongyunai-v3' ? 'https://hongyunai.pro/api/v3' : ''
+  form.api_key = ''
+  form.api_secret = ''
+  form.callback_url = ''
+  form.auto_sync_price = 'false'
 }
 
 const buildPayload = () => {
@@ -337,7 +349,7 @@ onMounted(() => {
                   {{ pingingId === conn.id ? t('siteConnections.ping.loading') : 'Ping' }}
                 </Button>
                 <Button
-                  v-if="(conn.price_markup_percent && Number(conn.price_markup_percent) !== 0) || (conn.exchange_rate != null && Number(conn.exchange_rate) !== 1)"
+                  v-if="conn.protocol === 'dujiao-next' && ((conn.price_markup_percent && Number(conn.price_markup_percent) !== 0) || (conn.exchange_rate != null && Number(conn.exchange_rate) !== 1))"
                   size="sm"
                   variant="outline"
                   :disabled="reapplyingId === conn.id"
@@ -345,6 +357,7 @@ onMounted(() => {
                 >
                   {{ reapplyingId === conn.id ? '...' : t('siteConnections.actions.reapplyMarkup') }}
                 </Button>
+                <SupplierOperations v-if="conn.status === 'active' && (conn.protocol === 'hongyunai-v3' || conn.protocol === 'hhyy')" :connection="conn" />
                 <Button size="sm" variant="outline" @click="handleToggleStatus(conn)">
                   {{ conn.status === 'active' ? t('siteConnections.actions.disable') : t('siteConnections.actions.enable') }}
                 </Button>
@@ -380,46 +393,46 @@ onMounted(() => {
               <p v-if="errors.name" class="text-xs text-destructive mt-1">{{ errors.name }}</p>
             </div>
             <div class="md:col-span-2">
-              <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.baseUrl') }}</label>
-              <Input v-model="form.base_url" required :placeholder="t('siteConnections.form.baseUrlPlaceholder')" />
-              <p v-if="errors.base_url" class="text-xs text-destructive mt-1">{{ errors.base_url }}</p>
-            </div>
-            <div>
-              <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.apiKey') }}</label>
-              <Input v-model="form.api_key" :placeholder="t('siteConnections.form.apiKeyPlaceholder')" />
-              <p v-if="errors.api_key" class="text-xs text-destructive mt-1">{{ errors.api_key }}</p>
-            </div>
-            <div>
-              <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.apiSecret') }}</label>
-              <Input v-model="form.api_secret" type="password" :placeholder="t('siteConnections.form.apiSecretPlaceholder')" />
-            </div>
-            <div>
               <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.protocol') }}</label>
-              <Select v-model="form.protocol">
-                <SelectTrigger class="h-9 w-full">
-                  <SelectValue :placeholder="t('siteConnections.form.protocolPlaceholder')" />
-                </SelectTrigger>
+              <Select :model-value="form.protocol" :disabled="isEditing" @update:model-value="changeProtocol">
+                <SelectTrigger class="h-9 w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="dujiao-next">dujiao-next</SelectItem>
-                  <SelectItem value="hongyunai-unified">hongyunai-unified</SelectItem>
+                  <SelectItem value="hongyunai-v3">HongyunAI v3</SelectItem>
+                  <SelectItem value="hhyy">HHYY</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-            <div>
+            <div class="md:col-span-2">
+              <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.baseUrl') }}</label>
+              <Input v-model="form.base_url" required :readonly="form.protocol !== 'dujiao-next'" :placeholder="t('siteConnections.form.baseUrlPlaceholder')" />
+              <p v-if="errors.base_url" class="text-xs text-destructive mt-1">{{ errors.base_url }}</p>
+            </div>
+            <div v-if="form.protocol === 'dujiao-next'">
+              <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.apiKey') }}</label>
+              <Input v-model="form.api_key" required :placeholder="t('siteConnections.form.apiKeyPlaceholder')" />
+              <p v-if="errors.api_key" class="text-xs text-destructive mt-1">{{ errors.api_key }}</p>
+            </div>
+            <div v-if="form.protocol !== 'hhyy'">
+              <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ form.protocol === 'hongyunai-v3' ? 'Bearer API Key' : t('siteConnections.form.apiSecret') }}</label>
+              <Input v-model="form.api_secret" :required="!isEditing && form.protocol === 'dujiao-next'" type="password" autocomplete="new-password" :placeholder="isEditing ? t('siteConnections.supplier.keepKey') : ''" />
+            </div>
+            <p v-if="form.protocol !== 'dujiao-next'" class="md:col-span-2 text-xs text-muted-foreground">{{ t(form.protocol === 'hhyy' ? 'siteConnections.supplier.hhyyHint' : 'siteConnections.supplier.v3Hint') }}</p>
+            <div v-if="form.protocol === 'dujiao-next'">
               <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.callbackUrl') }}</label>
               <Input v-model="form.callback_url" :placeholder="t('siteConnections.form.callbackUrlPlaceholder')" />
             </div>
-            <div>
+            <div v-if="form.protocol === 'dujiao-next'">
               <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.retryMax') }}</label>
               <Input v-model.number="form.retry_max" type="number" min="0" placeholder="3" />
             </div>
-            <div>
+            <div v-if="form.protocol === 'dujiao-next'">
               <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.retryIntervals') }}</label>
               <Input v-model="form.retry_intervals" placeholder="30,60,120" />
             </div>
           </div>
 
-          <div class="border-t border-border pt-4">
+          <div v-if="form.protocol === 'dujiao-next'" class="border-t border-border pt-4">
             <h3 class="mb-3 text-sm font-medium text-foreground">{{ t('siteConnections.form.markupSection') }}</h3>
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div>

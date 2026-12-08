@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/logger"
 	procurementcontract "github.com/dujiao-next/internal/modules/procurement/contract"
 	"github.com/dujiao-next/internal/shared/jsonmap"
@@ -59,11 +60,11 @@ func (h *Handler) HandleCallback(c *gin.Context) {
 	// 根据 api_key 查找对应的站点连接
 	conn, err := h.Connections.GetByApiKey(apiKey)
 	if err != nil {
-		logger.Errorw("upstream_callback_lookup_connection_failed", "api_key", apiKey, "error", err)
+		logger.Errorw("upstream_callback_lookup_connection_failed", "error", err)
 		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "internal error"})
 		return
 	}
-	if conn == nil || conn.Status != "active" {
+	if conn == nil || conn.Status != constants.ConnectionStatusActive || conn.Protocol != constants.ConnectionProtocolDujiaoNext {
 		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "invalid api key"})
 		return
 	}
@@ -80,15 +81,13 @@ func (h *Handler) HandleCallback(c *gin.Context) {
 	}
 
 	// 解密 api_secret 并验证签名
-	apiSecret := conn.ApiSecret
-	if h.ConnectionSecrets != nil {
-		if decrypted, decErr := h.ConnectionSecrets.DecryptSecret(apiSecret); decErr == nil {
-			apiSecret = decrypted
-		}
+	if h.ConnectionSecrets == nil {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "signature verification unavailable"})
+		return
 	}
-
-	if !upstreamadapter.Verify(apiSecret, "POST", "/api/v1/upstream/callback", signature, timestamp, body) {
-		logger.Warnw("upstream_callback_signature_invalid", "api_key", apiKey)
+	apiSecret, decErr := h.ConnectionSecrets.DecryptSecret(conn.ApiSecret)
+	if decErr != nil || apiSecret == "" || !upstreamadapter.Verify(apiSecret, "POST", "/api/v1/upstream/callback", signature, timestamp, body) {
+		logger.Warnw("upstream_callback_signature_invalid", "connection_id", conn.ID)
 		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "signature verification failed"})
 		return
 	}
@@ -112,7 +111,7 @@ func (h *Handler) HandleCallback(c *gin.Context) {
 
 	// 根据 downstream_order_no（即本站的 local_order_no）查找对应的采购单
 	procOrder, err := h.Procurements.GetByLocalOrderNo(payload.DownstreamOrderNo)
-	if err != nil || procOrder == nil {
+	if err != nil || procOrder == nil || procOrder.ConnectionID != conn.ID {
 		logger.Warnw("upstream_callback_procurement_not_found",
 			"downstream_order_no", payload.DownstreamOrderNo,
 			"upstream_order_id", payload.OrderID,
